@@ -221,9 +221,12 @@ function Test-OwnMihomoProcess([int]$Id) {
         if (-not $proc -or $proc.Name -notlike 'mihomo*') { return $false }
         $expectedExe = [IO.Path]::GetFullPath($MihomoExe)
         $expectedConfig = [IO.Path]::GetFullPath($RuntimeConfig)
-        if ([string]$proc.ExecutablePath -ine $expectedExe) { return $false }
+        $actualExe = ''
+        try { $actualExe = [IO.Path]::GetFullPath([string]$proc.ExecutablePath) } catch { $actualExe = [string]$proc.ExecutablePath }
+        if ($actualExe -ine $expectedExe) { return $false }
         $commandLine = [string]$proc.CommandLine
-        return ($commandLine.IndexOf($expectedConfig, [StringComparison]::OrdinalIgnoreCase) -ge 0)
+        return ($commandLine.IndexOf($expectedConfig, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
+                $commandLine.IndexOf($RuntimeConfig, [StringComparison]::OrdinalIgnoreCase) -ge 0)
     } catch {
         return $false
     }
@@ -603,11 +606,16 @@ function Install-AgyShortcuts {
         [Environment]::GetFolderPath('Desktop'),
         [Environment]::GetFolderPath('Programs')
     ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+    $shortcutName = if ([Text.Encoding]::Default.GetString([Text.Encoding]::Default.GetBytes('代理')) -eq '代理') {
+        'Antigravity (代理).lnk'
+    } else {
+        'Antigravity (Proxy).lnk'
+    }
     $wsh = New-Object -ComObject WScript.Shell
     try {
         foreach ($dir in $dirs) {
             if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-            $lnkPath = Join-Path $dir 'Antigravity (代理).lnk'
+            $lnkPath = Join-Path $dir $shortcutName
             $sc = $wsh.CreateShortcut($lnkPath)
             try {
                 $sc.TargetPath = $psExe

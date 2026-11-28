@@ -485,8 +485,12 @@ namespace AgyProxyManager
             {
                 string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
                 string programs = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
-                bool d = !string.IsNullOrEmpty(desktop) && File.Exists(Path.Combine(desktop, "Antigravity (代理).lnk"));
-                bool p = !string.IsNullOrEmpty(programs) && File.Exists(Path.Combine(programs, "Antigravity (代理).lnk"));
+                bool d = !string.IsNullOrEmpty(desktop) && (
+                    File.Exists(Path.Combine(desktop, "Antigravity (代理).lnk")) ||
+                    File.Exists(Path.Combine(desktop, "Antigravity (Proxy).lnk")));
+                bool p = !string.IsNullOrEmpty(programs) && (
+                    File.Exists(Path.Combine(programs, "Antigravity (代理).lnk")) ||
+                    File.Exists(Path.Combine(programs, "Antigravity (Proxy).lnk")));
                 s.ShortcutsInstalled = d || p;
             }
             catch

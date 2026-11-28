@@ -8,6 +8,7 @@ $defaultOutlet = $Outlet
 
 $tempRoot = Join-Path $env:TEMP ('agy-mihomo-tests-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
+$tempRoot = (Get-Item -LiteralPath $tempRoot).FullName
 $script:failed = 0
 $script:passed = 0
 
@@ -295,7 +296,7 @@ try {
 
         $wsh = New-Object -ComObject WScript.Shell
         try {
-            $s1 = $wsh.CreateShortcut((Join-Path $mockDesktop 'Antigravity (代理).lnk'))
+            $s1 = $wsh.CreateShortcut((Join-Path $mockDesktop 'Antigravity (AgyProxy).lnk'))
             $s1.TargetPath = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
             $s1.Arguments = '-File "C:\dummy\agy-mihomo.ps1" -Action start -Launch'
             $s1.Save()
@@ -326,7 +327,7 @@ try {
             $AntigravityDir = $mockApp
             $Yes = $true
 
-            Assert-True (Test-IsProxyShortcut (Join-Path $mockDesktop 'Antigravity (代理).lnk')) '未识别 agy-mihomo 快捷方式'
+            Assert-True (Test-IsProxyShortcut (Join-Path $mockDesktop 'Antigravity (AgyProxy).lnk')) '未识别 agy-mihomo 快捷方式'
             Assert-True (Test-IsProxyShortcut (Join-Path $mockStart 'Antigravity (Proxy).lnk')) '未识别 Launcher 快捷方式'
             Assert-True (-not (Test-IsProxyShortcut (Join-Path $mockDesktop 'Antigravity.lnk'))) '误判官方快捷方式'
 
@@ -342,7 +343,7 @@ try {
             Assert-True (-not (Test-Path -LiteralPath (Join-Path $mockLogs 'proxy-20261125.log'))) 'proxy 日志未删除'
             Assert-True (Test-Path -LiteralPath (Join-Path $mockLogs 'language_server.log')) '误删应用日志'
             Assert-True (Test-Path -LiteralPath (Join-Path $mockMihomo 'config.yaml')) '误删 mihomo 母本'
-            Assert-True (-not (Test-Path -LiteralPath (Join-Path $mockDesktop 'Antigravity (代理).lnk'))) '桌面代理快捷方式未删除'
+            Assert-True (-not (Test-Path -LiteralPath (Join-Path $mockDesktop 'Antigravity (AgyProxy).lnk'))) '桌面代理快捷方式未删除'
             Assert-True (-not (Test-Path -LiteralPath (Join-Path $mockStart 'Antigravity (Proxy).lnk'))) '开始菜单代理快捷方式未删除'
             Assert-True (Test-Path -LiteralPath (Join-Path $mockDesktop 'Antigravity.lnk')) '误删官方快捷方式'
             $st = Read-Json (Join-Path $mockData 'state.json')

@@ -23,8 +23,15 @@ SOFTWARE.
 ---
 
 Third-Party & Upstream Notice:
-This repository contains ONLY the source code, scripts, and documentation of
-agy-proxy-manager. It does NOT include or redistribute:
-- Mihomo (Clash Meta) core binaries or GeoIP/GeoSite databases (GPL-3.0)
-- Upstream antigravity-proxy binaries (version.dll, AntigravityLauncher.exe, etc.)
-Users obtain those components separately under their respective licenses.
+This Git source repository stores ONLY the source code, scripts, and
+documentation of agy-proxy-manager (it does NOT commit upstream binaries).
+
+In GitHub Releases, the pre-packaged `*-bundle-win-x64.zip` archives
+redistribute unmodified official releases from `yuaotian/antigravity-proxy`
+(https://github.com/yuaotian/antigravity-proxy), verified at build time against
+upstream `SHA256SUMS.txt` under the BSD-2-Clause license. See
+`THIRD_PARTY_LICENSES/antigravity-proxy-LICENSE.txt` for full terms.
+
+Mihomo (Clash Meta) core binaries and GeoIP/GeoSite databases (GPL-3.0) are NOT
+included in either the repository or Release archives; users obtain those
+separately under their respective licenses (e.g. via `agy-proxy\fetch-deps.ps1`).

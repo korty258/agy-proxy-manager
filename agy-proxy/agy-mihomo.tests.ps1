@@ -396,6 +396,21 @@ try {
             Assert-True ($bareLf -eq 0) ('存在 bare LF 换行: ' + $batPath)
         }
     }
+
+    Invoke-Test 'fetch-deps.ps1 语法与 UTF-8 BOM 及上游 BSD-2-Clause 声明文件完整' {
+        $repoRoot = Split-Path -Parent $PSScriptRoot
+        $fetchScript = Join-Path $PSScriptRoot 'fetch-deps.ps1'
+        $licenseFile = Join-Path $repoRoot 'THIRD_PARTY_LICENSES\antigravity-proxy-LICENSE.txt'
+        Assert-True (Test-Path -LiteralPath $fetchScript -PathType Leaf) ('缺少脚本: ' + $fetchScript)
+        Assert-True (Test-Path -LiteralPath $licenseFile -PathType Leaf) ('缺少上游许可声明: ' + $licenseFile)
+        $bytes = [IO.File]::ReadAllBytes($fetchScript)
+        $hasBom = ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)
+        Assert-True $hasBom 'fetch-deps.ps1 缺少 UTF-8 BOM'
+        $tokens = $null
+        $errors = $null
+        $null = [System.Management.Automation.Language.Parser]::ParseFile($fetchScript, [ref]$tokens, [ref]$errors)
+        Assert-True (@($errors).Count -eq 0) ('fetch-deps.ps1 存在语法错误: ' + (($errors | ForEach-Object { $_.Message }) -join '; '))
+    }
 } finally {
     Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
 }

@@ -2,7 +2,7 @@
 
 [English](README.en.md) | 简体中文
 
-为 Windows 端 **Antigravity** 与上游 **`antigravity-proxy`** 打造的**独立隔离 Mihomo 代理编排套件 + 零依赖深色原生 GUI 控制台**。
+为 Windows 端 **Antigravity** 与上游 **[antigravity-proxy](https://github.com/yuaotian/antigravity-proxy)** 打造的**独立隔离 Mihomo 代理编排套件 + 零依赖深色原生 GUI 控制台**。
 
 它的核心目标是让 **Antigravity 单独走一个仅监听本机回环的独立 Mihomo 实例**，完全不改 Windows 系统代理、不改系统 DNS、不启用 TUN；同时内置**宿主机 TUN 防套娃监测**与**一键卸载切回宿主机 TUN（如 Clash Verge TUN）**，方便在“独立代理”与“宿主机 TUN 纯净模式”之间零心智切换。
 
@@ -17,7 +17,7 @@
   - 实时检测宿主机活跃 TUN 虚拟网卡（`Meta Tunnel` / `Wintun` / `Clash` / `Mihomo` / `sing-tun` 等）。
   - 当宿主机开启 TUN 时，默认阻断独立代理启动（CLI 支持 `-AllowHostTun` 覆盖，GUI 弹窗二次确认），防止双层代理套娃。
 - **原生深色 GUI 控制台（零第三方依赖）**
-  - 纯 C# + .NET Framework 4.x WinForms 编译成单文件 `AgyProxyManager.exe`（约 70 KB，无需安装额外运行时）。
+  - 纯 C# + .NET Framework 4.x WinForms 编译成单文件 `AgyProxyManager.exe`（约 75 KB，无需安装额外运行时）。
   - 实时 2×2 状态卡片（Mihomo 状态、补丁与进程注入数、TUN 防套娃监测、当前出口与快捷方式）、运行中热切换出口节点、自动记住上次选择的节点与模式（`agy-proxy/data/preferences.json`）、静默最小化托盘（无系统通知打扰）、实时 UTF-8 日志流。
 - **可逆的状态切换**
   - **停止独立 Mihomo（`stop`）**：安全停止本实例 Mihomo（同时校验进程路径与运行配置，绝不误杀 Clash Verge 等其他 Mihomo），并将 `config.json` 精确还原为托管前的上游部署状态。
@@ -29,47 +29,58 @@
 
 ```text
 agy-proxy-manager/
-├── uninstall.bat                     # 一键卸载切回宿主机 TUN（ASCII + CRLF）
+├── uninstall.bat                         # 一键卸载切回宿主机 TUN（ASCII + CRLF）
 ├── README.md / README.en.md
-├── LICENSE                           # MIT
+├── LICENSE                               # MIT
+├── THIRD_PARTY_LICENSES/
+│   └── antigravity-proxy-LICENSE.txt     # 上游 antigravity-proxy (BSD-2-Clause) 许可声明
 └── agy-proxy/
-    ├── agy-mihomo.bat                # 命令行交互菜单 / 子命令入口
-    ├── agy-mihomo.ps1                # 独立 Mihomo 编排、防套娃、配置原子读写核心脚本
-    ├── uninstall-proxy.ps1           # 一键卸载与自检脚本
-    ├── agy-mihomo.tests.ps1          # PowerShell 单元测试套件（18 项）
+    ├── agy-mihomo.bat                    # 命令行交互菜单 / 子命令入口
+    ├── agy-mihomo.ps1                    # 独立 Mihomo 编排、防套娃、配置原子读写核心脚本
+    ├── uninstall-proxy.ps1               # 一键卸载与自检脚本
+    ├── fetch-deps.ps1                    # 一键下载并校验上游包 / Mihomo 内核 / Geo 数据库
+    ├── agy-mihomo.tests.ps1              # PowerShell 单元测试套件（19 项）
     ├── mihomo/
-    │   ├── config.example.yaml       # 脱敏示例配置（复制为 config.yaml 后填入节点）
-    │   └── README.md                 # 内核与配置放置说明
+    │   ├── config.example.yaml           # 脱敏示例配置（复制为 config.yaml 后填入节点）
+    │   └── README.md                     # 内核与配置放置说明
     └── gui/
-        ├── build.ps1                 # 使用系统自带 csc.exe 编译与 --self-test 自检
+        ├── build.ps1                     # 使用系统自带 csc.exe 编译与 --self-test 自检
         ├── README.md
-        └── src/                      # 零依赖 WinForms 深色 GUI 源码
+        └── src/                          # 零依赖 WinForms 深色 GUI 源码
 ```
 
 ---
 
 ## 快速上手
 
-### 前置依赖（本仓库不包含第三方二进制）
+### 方式一：下载「一体化整合包」（推荐 ⭐）
 
-1. **上游 `antigravity-proxy` 发行包**（提供 `ide/version.dll`、`ide/config.json`、`launcher/AntigravityLauncher.exe`、`doctor.ps1` 等）。
-2. **Mihomo 内核**（Windows amd64-v3 可执行文件，推荐从 Mihomo 官方 Releases 获取）与你自己的 `config.yaml` 代理配置。
+Git 源码仓库本身保持纯净（不提交二进制文件），但每个 [GitHub Release](../../releases) 都会由 GitHub Actions 自动拉取官方最新上游 [`yuaotian/antigravity-proxy`](https://github.com/yuaotian/antigravity-proxy) 发行包并**通过上游 `SHA256SUMS.txt` 完整校验**后，打包出开箱即用的 `agy-proxy-manager-<tag>-bundle-win-x64.zip`。
 
-### 安装步骤
-
-1. 从本仓库 [Releases](../../releases) 下载打包好的 zip（或克隆本仓库后自行编译），将本项目的 `agy-proxy/` 目录与 `uninstall.bat` 放入上游 `antigravity-proxy` 解压后的根目录中。
-2. 准备独立 Mihomo 文件放入 `agy-proxy/mihomo/`：
-   - 放入 `mihomo-windows-amd64-v3.exe`
-   - 复制 `agy-proxy/mihomo/config.example.yaml` 为 `agy-proxy/mihomo/config.yaml` 并填入你的代理节点
-   - （可选，`rule` 模式需要）放入 `geoip.dat` 与 `geosite.dat`
-3. 若是从源码克隆，先在 PowerShell 中编译 GUI：
-   ```powershell
-   powershell.exe -NoProfile -ExecutionPolicy Bypass -File "agy-proxy\gui\build.ps1" -RunSelfTest
-   ```
-4. 双击 `agy-proxy\gui\AgyProxyManager.exe` 打开深色控制台：
+1. 前往 [Releases](../../releases) 下载 **`agy-proxy-manager-<tag>-bundle-win-x64.zip`** 并解压到任意目录（已内置上游 `ide/`、`launcher/`、`doctor.ps1` 与编译好的 `AgyProxyManager.exe`）。
+2. 准备独立 Mihomo 内核（GPL-3.0，不包含在压缩包内）与个人节点配置：
+   - 可直接运行脚本自动下载官方 `MetaCubeX/mihomo` 内核与 Geo 数据库：
+     ```powershell
+     powershell.exe -NoProfile -ExecutionPolicy Bypass -File "agy-proxy\fetch-deps.ps1" -Mihomo -Geo
+     ```
+   - 或手动将 `mihomo-windows-amd64-v3.exe`（及 `rule` 模式所需的 `geoip.dat`、`geosite.dat`）放入 `agy-proxy\mihomo\`。
+   - 复制 `agy-proxy\mihomo\config.example.yaml` 为 `agy-proxy\mihomo\config.yaml`，填入你自己的代理节点或订阅配置。
+3. 双击 `agy-proxy\gui\AgyProxyManager.exe` 打开深色控制台：
    - 确认宿主机 TUN 处于关闭状态
    - 在下拉框选择出口节点与模式（`global` 或 `rule`，会自动记住）
    - 点击 **「启动独立代理并打开 Antigravity」** 即可自动启动独立 Mihomo、校验出口连通性、同步 `version.dll` 与 `config.json` 并通过上游 Launcher 启动客户端
+
+### 方式二：仅下载增量包 / 从源码构建
+
+- 若你本机已经解压了上游 `antigravity-proxy`，可下载 [Releases](../../releases) 中的 **`agy-proxy-manager-<tag>-addon-win-x64.zip`**，直接覆盖解压到上游目录根目录即可。
+- 若直接 `git clone` 本仓库开发或自用，可按顺序执行：
+  ```powershell
+  # 1) 一键拉取并 SHA256 校验上游包 + 下载 Mihomo 内核与 Geo 数据库（需代理时可加 -Proxy http://127.0.0.1:7890）
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "agy-proxy\fetch-deps.ps1" -Upstream -Mihomo -Geo
+
+  # 2) 编译 GUI 并运行 --self-test 自检
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "agy-proxy\gui\build.ps1" -RunSelfTest
+  ```
 
 ---
 
@@ -103,7 +114,7 @@ agy-proxy-manager/
 ## 本地测试与构建
 
 ```powershell
-# 运行 18 项 PowerShell 单元测试
+# 运行 19 项 PowerShell 单元测试
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "agy-proxy\agy-mihomo.tests.ps1"
 
 # 编译 GUI 并运行 --self-test（含布局、偏好持久化、UTF-8 捕获、子进程管道分离回归测试）
@@ -115,4 +126,5 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "agy-proxy\gui\build.ps1
 ## 许可与致谢
 
 - 本项目源码采用 [MIT License](LICENSE) 开源。
-- 本仓库**不包含**任何上游 `antigravity-proxy` 二进制、Mihomo 内核（GPL-3.0）或个人代理配置，请遵守各上游项目许可协议并自行获取对应组件。
+- 一体化 Release 发行包中包含未经修改的上游 [`yuaotian/antigravity-proxy`](https://github.com/yuaotian/antigravity-proxy) 官方发布产物（依据 **BSD-2-Clause** 协议再分发，完整授权条款见 [`THIRD_PARTY_LICENSES/antigravity-proxy-LICENSE.txt`](THIRD_PARTY_LICENSES/antigravity-proxy-LICENSE.txt)）。
+- 本仓库与 Release 发行包均**不包含** Mihomo 内核（GPL-3.0）、GeoIP/GeoSite 数据库或任何个人代理配置，请通过 `agy-proxy\fetch-deps.ps1` 或官方渠道按各自许可协议自行获取。

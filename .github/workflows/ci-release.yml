@@ -7,6 +7,11 @@ on:
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: 'Upstream yuaotian/antigravity-proxy release tag (default: latest)'
+        required: false
+        default: 'latest'
 
 permissions:
   contents: write
@@ -18,12 +23,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Verify batch CRLF and PowerShell UTF-8 BOM
+      - name: Verify PowerShell UTF-8 BOM
         shell: pwsh
         run: |
           $psFiles = @(
             'agy-proxy/agy-mihomo.ps1',
             'agy-proxy/uninstall-proxy.ps1',
+            'agy-proxy/fetch-deps.ps1',
             'agy-proxy/agy-mihomo.tests.ps1',
             'agy-proxy/gui/build.ps1'
           )
@@ -45,33 +51,68 @@ jobs:
         run: |
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File "agy-proxy\gui\build.ps1" -RunSelfTest
 
-      - name: Package release archive
-        shell: pwsh
+      - name: Package addon & bundled release archives (with verified upstream antigravity-proxy)
+        shell: powershell
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPSTREAM_TAG: ${{ inputs.upstream_tag || 'latest' }}
         run: |
+          $ErrorActionPreference = 'Stop'
           $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'dev-' + $env:GITHUB_SHA.Substring(0, 7) }
-          $stage = Join-Path $env:RUNNER_TEMP 'agy-proxy-manager-pkg'
-          if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
-          New-Item -ItemType Directory -Path (Join-Path $stage 'agy-proxy\mihomo'), (Join-Path $stage 'agy-proxy\gui') -Force | Out-Null
 
-          Copy-Item 'LICENSE', 'README.md', 'README.en.md', 'uninstall.bat' -Destination $stage -Force
-          Copy-Item 'agy-proxy\agy-mihomo.bat', 'agy-proxy\agy-mihomo.ps1', 'agy-proxy\uninstall-proxy.ps1' -Destination (Join-Path $stage 'agy-proxy') -Force
-          Copy-Item 'agy-proxy\mihomo\config.example.yaml', 'agy-proxy\mihomo\README.md' -Destination (Join-Path $stage 'agy-proxy\mihomo') -Force
-          Copy-Item 'agy-proxy\gui\AgyProxyManager.exe', 'agy-proxy\gui\README.md' -Destination (Join-Path $stage 'agy-proxy\gui') -Force
+          # 1) Addon-only package (agy-proxy-manager files only)
+          $addonStage = Join-Path $env:RUNNER_TEMP 'agy-proxy-manager-addon'
+          if (Test-Path $addonStage) { Remove-Item $addonStage -Recurse -Force }
+          New-Item -ItemType Directory -Path (Join-Path $addonStage 'agy-proxy\mihomo'), (Join-Path $addonStage 'agy-proxy\gui'), (Join-Path $addonStage 'THIRD_PARTY_LICENSES') -Force | Out-Null
 
-          $zipName = "agy-proxy-manager-$tag-win-x64.zip"
-          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zipName -Force
-          Write-Host "Packaged: $zipName"
-          "ZIP_NAME=$zipName" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Copy-Item 'LICENSE', 'README.md', 'README.en.md', 'uninstall.bat' -Destination $addonStage -Force
+          Copy-Item 'THIRD_PARTY_LICENSES\antigravity-proxy-LICENSE.txt' -Destination (Join-Path $addonStage 'THIRD_PARTY_LICENSES') -Force
+          Copy-Item 'agy-proxy\agy-mihomo.bat', 'agy-proxy\agy-mihomo.ps1', 'agy-proxy\uninstall-proxy.ps1', 'agy-proxy\fetch-deps.ps1' -Destination (Join-Path $addonStage 'agy-proxy') -Force
+          Copy-Item 'agy-proxy\mihomo\config.example.yaml', 'agy-proxy\mihomo\README.md' -Destination (Join-Path $addonStage 'agy-proxy\mihomo') -Force
+          Copy-Item 'agy-proxy\gui\AgyProxyManager.exe', 'agy-proxy\gui\README.md' -Destination (Join-Path $addonStage 'agy-proxy\gui') -Force
 
-      - name: Upload build artifact
+          $addonZip = "agy-proxy-manager-$tag-addon-win-x64.zip"
+          Compress-Archive -Path (Join-Path $addonStage '*') -DestinationPath $addonZip -Force
+          Write-Host "Packaged addon: $addonZip"
+
+          # 2) All-in-one bundled package (upstream yuaotian/antigravity-proxy verified via SHA256SUMS + agy-proxy-manager)
+          $bundleStage = Join-Path $env:RUNNER_TEMP 'agy-proxy-manager-bundle'
+          if (Test-Path $bundleStage) { Remove-Item $bundleStage -Recurse -Force }
+          Copy-Item -Path $addonStage -Destination $bundleStage -Recurse -Force
+
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $bundleStage 'agy-proxy\fetch-deps.ps1') -Upstream -UpstreamTag $env:UPSTREAM_TAG
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to fetch & verify upstream antigravity-proxy release.' }
+
+          if (-not (Test-Path -LiteralPath (Join-Path $bundleStage 'ide\version.dll') -PathType Leaf)) {
+            throw 'Bundled package verification failed: ide\version.dll missing.'
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $bundleStage 'launcher\AntigravityLauncher.exe') -PathType Leaf)) {
+            throw 'Bundled package verification failed: launcher\AntigravityLauncher.exe missing.'
+          }
+
+          $bundleZip = "agy-proxy-manager-$tag-bundle-win-x64.zip"
+          Compress-Archive -Path (Join-Path $bundleStage '*') -DestinationPath $bundleZip -Force
+          Write-Host "Packaged bundle: $bundleZip"
+
+          $upInfo = Get-Content -LiteralPath (Join-Path $bundleStage 'UPSTREAM_VERSION.txt') -Raw -Encoding UTF8
+          Write-Host "Upstream info:`n$upInfo"
+
+          "ADDON_ZIP=$addonZip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "BUNDLE_ZIP=$bundleZip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: agy-proxy-manager-win-x64
-          path: ${{ env.ZIP_NAME }}
+          path: |
+            ${{ env.BUNDLE_ZIP }}
+            ${{ env.ADDON_ZIP }}
 
       - name: Publish GitHub Release on tag
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ env.ZIP_NAME }}
+          files: |
+            ${{ env.BUNDLE_ZIP }}
+            ${{ env.ADDON_ZIP }}
           generate_release_notes: true

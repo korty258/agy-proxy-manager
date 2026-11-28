@@ -11,7 +11,7 @@ agy-proxy/mihomo/*.mmdb
 agy-proxy/gui/AgyProxyManager.exe
 agy-proxy/gui/app.ico
 
-# Upstream antigravity-proxy files (do not redistribute in this repo)
+# Upstream antigravity-proxy files (fetched via fetch-deps.ps1 or bundled in Releases)
 ide/
 cli/
 launcher/
@@ -22,6 +22,8 @@ doctor.bat
 setup.bat
 setup.sh
 config-web.html
+UPSTREAM_VERSION.txt
+使用说明.md
 
 # OS / Editor artifacts
 .DS_Store

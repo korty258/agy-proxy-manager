@@ -1,0 +1,57 @@
+# Example Mihomo base configuration for agy-proxy-manager
+# Copy this file to `config.yaml` in the same folder and replace the sample proxies
+# with your own subscription / node definitions.
+#
+# NOTE:
+# At runtime, agy-mihomo.ps1 automatically rewrites this file into `agy-proxy/data/config.yaml`
+# with safe loopback-only settings:
+#   - mixed-port: 17897 (127.0.0.1 only, allow-lan: false)
+#   - external-controller: 127.0.0.1:19188 (with random Bearer secret)
+#   - tun.enable: false
+#   - dns.listen: 127.0.0.1:17875, dns.enhanced-mode: redir-host
+# Your original `config.yaml` is never modified in place.
+
+mixed-port: 7890
+allow-lan: false
+bind-address: 127.0.0.1
+mode: global
+log-level: info
+
+dns:
+  enable: true
+  listen: 127.0.0.1:17875
+  enhanced-mode: redir-host
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  nameserver:
+    - https://dns.alidns.com/dns-query
+    - https://doh.pub/dns-query
+  proxy-server-nameserver:
+    - 223.5.5.5
+
+tun:
+  enable: false
+
+proxies:
+  - name: "Sample-Node-01"
+    type: socks5
+    server: 127.0.0.1
+    port: 10808
+    udp: true
+
+  - name: "Sample-Node-02"
+    type: http
+    server: 127.0.0.1
+    port: 10809
+
+proxy-groups:
+  - name: "Proxies"
+    type: select
+    proxies:
+      - "Sample-Node-01"
+      - "Sample-Node-02"
+      - DIRECT
+
+rules:
+  - MATCH,Proxies

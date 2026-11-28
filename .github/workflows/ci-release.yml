@@ -1,0 +1,77 @@
+name: Build, Test & Release
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify batch CRLF and PowerShell UTF-8 BOM
+        shell: pwsh
+        run: |
+          $psFiles = @(
+            'agy-proxy/agy-mihomo.ps1',
+            'agy-proxy/uninstall-proxy.ps1',
+            'agy-proxy/agy-mihomo.tests.ps1',
+            'agy-proxy/gui/build.ps1'
+          )
+          foreach ($f in $psFiles) {
+            $b = [IO.File]::ReadAllBytes($f)
+            if ($b.Length -lt 3 -or $b[0] -ne 0xEF -or $b[1] -ne 0xBB -or $b[2] -ne 0xBF) {
+              throw "Missing UTF-8 BOM required by Windows PowerShell 5.1: $f"
+            }
+          }
+          Write-Host 'PowerShell UTF-8 BOM check passed.'
+
+      - name: Run PowerShell unit tests (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File "agy-proxy\agy-mihomo.tests.ps1"
+
+      - name: Build GUI and run --self-test
+        shell: powershell
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File "agy-proxy\gui\build.ps1" -RunSelfTest
+
+      - name: Package release archive
+        shell: pwsh
+        run: |
+          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'dev-' + $env:GITHUB_SHA.Substring(0, 7) }
+          $stage = Join-Path $env:RUNNER_TEMP 'agy-proxy-manager-pkg'
+          if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+          New-Item -ItemType Directory -Path (Join-Path $stage 'agy-proxy\mihomo'), (Join-Path $stage 'agy-proxy\gui') -Force | Out-Null
+
+          Copy-Item 'LICENSE', 'README.md', 'README.en.md', 'uninstall.bat' -Destination $stage -Force
+          Copy-Item 'agy-proxy\agy-mihomo.bat', 'agy-proxy\agy-mihomo.ps1', 'agy-proxy\uninstall-proxy.ps1' -Destination (Join-Path $stage 'agy-proxy') -Force
+          Copy-Item 'agy-proxy\mihomo\config.example.yaml', 'agy-proxy\mihomo\README.md' -Destination (Join-Path $stage 'agy-proxy\mihomo') -Force
+          Copy-Item 'agy-proxy\gui\AgyProxyManager.exe', 'agy-proxy\gui\README.md' -Destination (Join-Path $stage 'agy-proxy\gui') -Force
+
+          $zipName = "agy-proxy-manager-$tag-win-x64.zip"
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zipName -Force
+          Write-Host "Packaged: $zipName"
+          "ZIP_NAME=$zipName" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: agy-proxy-manager-win-x64
+          path: ${{ env.ZIP_NAME }}
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.ZIP_NAME }}
+          generate_release_notes: true

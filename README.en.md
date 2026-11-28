@@ -29,11 +29,11 @@ It runs a dedicated loopback-only Mihomo instance exclusively for Antigravity—
 
 ### Option 1: All-in-One Bundled Release (Recommended)
 
-While the Git source tree stays free of third-party binaries, GitHub Actions automatically fetches the latest official [`yuaotian/antigravity-proxy`](https://github.com/yuaotian/antigravity-proxy) release, verifies it against upstream **`SHA256SUMS.txt`**, and packages an out-of-the-box `agy-proxy-manager-<tag>-bundle-win-x64.zip` on every Release.
+To prevent breaking upstream changes from silently breaking compatibility, **each release of `agy-proxy-manager` is strictly pinned via [`upstream-lock.json`](upstream-lock.json)** to a tested [`yuaotian/antigravity-proxy`](https://github.com/yuaotian/antigravity-proxy) release (currently **`v2.6.7`**) and its exact SHA-256 checksum. GitHub Actions fetches that pinned release, verifies the checksum, and packages an out-of-the-box `agy-proxy-manager-<tag>-bundle-win-x64.zip`.
 
-1. Download **`agy-proxy-manager-<tag>-bundle-win-x64.zip`** from [Releases](../../releases) and extract it (includes upstream `ide/`, `launcher/`, `doctor.ps1`, and pre-built `AgyProxyManager.exe`).
+1. Download **`agy-proxy-manager-<tag>-bundle-win-x64.zip`** from [Releases](../../releases) and extract it (includes the verified pinned upstream `ide/`, `launcher/`, `doctor.ps1`, and pre-built `AgyProxyManager.exe`).
 2. Prepare your Mihomo core binary (GPL-3.0, not bundled) and proxy nodes:
-   - Auto-download official `MetaCubeX/mihomo` + Geo databases:
+   - Auto-download the recommended `MetaCubeX/mihomo` core (from `upstream-lock.json`) + Geo databases:
      ```powershell
      powershell.exe -NoProfile -ExecutionPolicy Bypass -File "agy-proxy\fetch-deps.ps1" -Mihomo -Geo
      ```
@@ -43,10 +43,10 @@ While the Git source tree stays free of third-party binaries, GitHub Actions aut
 
 ### Option 2: Addon-Only Release or Source Clone
 
-- Already have upstream `antigravity-proxy` extracted? Download **`agy-proxy-manager-<tag>-addon-win-x64.zip`** from [Releases](../../releases) and extract it into your upstream folder.
+- Already have the compatible upstream `antigravity-proxy` extracted? Download **`agy-proxy-manager-<tag>-addon-win-x64.zip`** from [Releases](../../releases) and extract it into your upstream folder.
 - Building from source after `git clone`:
   ```powershell
-  # 1) Fetch & SHA256-verify upstream antigravity-proxy + Mihomo + Geo databases
+  # 1) Fetch & strictly verify the pinned upstream antigravity-proxy + Mihomo + Geo databases (pass -UpstreamTag <tag> to test an override)
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File "agy-proxy\fetch-deps.ps1" -Upstream -Mihomo -Geo
 
   # 2) Build AgyProxyManager.exe and run self-tests
@@ -58,7 +58,7 @@ While the Git source tree stays free of third-party binaries, GitHub Actions aut
 ## Testing & Building
 
 ```powershell
-# Run 19 PowerShell unit tests
+# Run 20 PowerShell unit tests
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "agy-proxy\agy-mihomo.tests.ps1"
 
 # Build AgyProxyManager.exe and run self-tests

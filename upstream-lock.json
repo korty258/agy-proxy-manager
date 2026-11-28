@@ -1,0 +1,12 @@
+{
+  "antigravityProxy": {
+    "repo": "yuaotian/antigravity-proxy",
+    "tag": "v2.6.7",
+    "asset": "antigravity-proxy-v2.6.7-ide-win-x64.zip",
+    "sha256": "e0a47b5935906a04606bf57595841f9904e94f4e81560c53835d352fa7751d7f"
+  },
+  "mihomo": {
+    "repo": "MetaCubeX/mihomo",
+    "tag": "v1.19.34"
+  }
+}

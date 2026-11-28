@@ -411,6 +411,18 @@ try {
         $null = [System.Management.Automation.Language.Parser]::ParseFile($fetchScript, [ref]$tokens, [ref]$errors)
         Assert-True (@($errors).Count -eq 0) ('fetch-deps.ps1 存在语法错误: ' + (($errors | ForEach-Object { $_.Message }) -join '; '))
     }
+
+    Invoke-Test 'upstream-lock.json 严格绑定具体上游版本与 SHA-256 哈希' {
+        $repoRoot = Split-Path -Parent $PSScriptRoot
+        $lockFile = Join-Path $repoRoot 'upstream-lock.json'
+        Assert-True (Test-Path -LiteralPath $lockFile -PathType Leaf) ('缺少版本锁定文件: ' + $lockFile)
+        $lock = Read-Json $lockFile
+        Assert-True ($null -ne $lock.antigravityProxy) '缺少 antigravityProxy 节点'
+        Assert-True ([string]$lock.antigravityProxy.tag -match '^v\d+\.\d+\.\d+$') ('上游版本应绑定具体 tag 而非 latest: ' + $lock.antigravityProxy.tag)
+        Assert-True ([string]$lock.antigravityProxy.asset -match '\.zip$') ('缺少上游 zip 文件名: ' + $lock.antigravityProxy.asset)
+        Assert-True ([string]$lock.antigravityProxy.sha256 -match '^[0-9a-fA-F]{64}$') ('SHA-256 哈希格式无效: ' + $lock.antigravityProxy.sha256)
+        Assert-True ($null -ne $lock.mihomo -and [string]$lock.mihomo.tag -match '^v\d+\.\d+\.\d+') ('mihomo 版本应绑定具体 tag: ' + $lock.mihomo.tag)
+    }
 } finally {
     Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
 }

@@ -4,8 +4,8 @@ param(
     [switch]$Upstream,
     [switch]$Mihomo,
     [switch]$Geo,
-    [string]$UpstreamTag = 'latest',
-    [string]$MihomoTag = 'latest',
+    [string]$UpstreamTag = '',
+    [string]$MihomoTag = '',
     [string]$Proxy = '',
     [switch]$Force
 )
@@ -17,6 +17,7 @@ try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } 
 $Root = $PSScriptRoot
 $RepoRoot = Split-Path -Parent $Root
 $MihomoDir = Join-Path $Root 'mihomo'
+$LockPath = Join-Path $RepoRoot 'upstream-lock.json'
 
 if (-not $Upstream -and -not $Mihomo -and -not $Geo) {
     $Upstream = $true
@@ -24,6 +25,18 @@ if (-not $Upstream -and -not $Mihomo -and -not $Geo) {
 
 function Write-Step([string]$Message) { Write-Host ('[fetch-deps] ' + $Message) }
 function Write-Ok([string]$Message)   { Write-Host ('[fetch-deps] [OK] ' + $Message) -ForegroundColor Green }
+function Write-Warn([string]$Message) { Write-Host ('[fetch-deps] 注意: ' + $Message) -ForegroundColor Yellow }
+
+function Get-UpstreamLock {
+    if (-not (Test-Path -LiteralPath $LockPath -PathType Leaf)) {
+        throw ('找不到上游版本锁定文件: ' + $LockPath)
+    }
+    try {
+        return (Get-Content -LiteralPath $LockPath -Raw -Encoding UTF8 | ConvertFrom-Json)
+    } catch {
+        throw ('解析 upstream-lock.json 失败: ' + $_.Exception.Message)
+    }
+}
 
 function Get-WebHeaders {
     $headers = @{ 'User-Agent' = 'agy-proxy-manager-fetch-deps' }
@@ -70,35 +83,76 @@ function Resolve-Sha256FromSums([string]$SumsPath, [string]$AssetName) {
 }
 
 function Install-UpstreamAntigravityProxy {
-    $apiUrl = if ($UpstreamTag -eq 'latest' -or [string]::IsNullOrWhiteSpace($UpstreamTag)) {
-        'https://api.github.com/repos/yuaotian/antigravity-proxy/releases/latest'
-    } else {
-        'https://api.github.com/repos/yuaotian/antigravity-proxy/releases/tags/' + $UpstreamTag
+    $lock = $null
+    if (Test-Path -LiteralPath $LockPath -PathType Leaf) {
+        $lock = Get-UpstreamLock
+    } elseif ([string]::IsNullOrWhiteSpace($UpstreamTag)) {
+        throw ('找不到上游版本锁定文件: ' + $LockPath + '（若需强制指定版本，请附加 -UpstreamTag）')
     }
 
-    Write-Step ('正在查询上游 yuaotian/antigravity-proxy Release (' + $UpstreamTag + ') ...')
-    $rel = Invoke-ApiJson $apiUrl
-    $tag = [string]$rel.tag_name
-    $zipAsset = @($rel.assets | Where-Object { $_.name -match '^antigravity-proxy-.*-ide-win-x64\.zip$' }) | Select-Object -First 1
-    if (-not $zipAsset) {
-        throw ('上游 Release ' + $tag + ' 中未找到 *-ide-win-x64.zip 发行包')
+    $usePinned = ($null -ne $lock -and $null -ne $lock.antigravityProxy -and
+        ([string]::IsNullOrWhiteSpace($UpstreamTag) -or $UpstreamTag -eq [string]$lock.antigravityProxy.tag))
+
+    $repo = if ($lock -and $lock.antigravityProxy -and $lock.antigravityProxy.repo) {
+        [string]$lock.antigravityProxy.repo
+    } else {
+        'yuaotian/antigravity-proxy'
     }
-    $sumsAsset = @($rel.assets | Where-Object { $_.name -ieq 'SHA256SUMS.txt' }) | Select-Object -First 1
+
+    $tag = ''
+    $assetName = ''
+    $downloadUrl = ''
+    $expectedHash = ''
+    $sumsUrl = ''
+
+    if ($usePinned) {
+        $tag = [string]$lock.antigravityProxy.tag
+        $assetName = [string]$lock.antigravityProxy.asset
+        $expectedHash = ([string]$lock.antigravityProxy.sha256).ToLowerInvariant()
+        if ([string]::IsNullOrWhiteSpace($tag) -or [string]::IsNullOrWhiteSpace($assetName) -or $expectedHash -notmatch '^[0-9a-f]{64}$') {
+            throw 'upstream-lock.json 中的 antigravityProxy 字段不完整或 SHA-256 格式无效'
+        }
+        $downloadUrl = 'https://github.com/' + $repo + '/releases/download/' + $tag + '/' + $assetName
+        Write-Step ('使用锁定上游版本: ' + $repo + ' ' + $tag + ' (' + $assetName + ')')
+    } else {
+        Write-Warn ('当前正在覆盖 upstream-lock.json 锁定版本，改用自定义 -UpstreamTag=' + $UpstreamTag)
+        $apiUrl = if ($UpstreamTag -eq 'latest') {
+            'https://api.github.com/repos/' + $repo + '/releases/latest'
+        } else {
+            'https://api.github.com/repos/' + $repo + '/releases/tags/' + $UpstreamTag
+        }
+        Write-Step ('正在查询上游 ' + $repo + ' Release (' + $UpstreamTag + ') ...')
+        $rel = Invoke-ApiJson $apiUrl
+        $tag = [string]$rel.tag_name
+        $zipAsset = @($rel.assets | Where-Object { $_.name -match '^antigravity-proxy-.*-ide-win-x64\.zip$' }) | Select-Object -First 1
+        if (-not $zipAsset) {
+            throw ('上游 Release ' + $tag + ' 中未找到 *-ide-win-x64.zip 发行包')
+        }
+        $assetName = [string]$zipAsset.name
+        $downloadUrl = [string]$zipAsset.browser_download_url
+        $sumsAsset = @($rel.assets | Where-Object { $_.name -ieq 'SHA256SUMS.txt' }) | Select-Object -First 1
+        if ($sumsAsset) { $sumsUrl = [string]$sumsAsset.browser_download_url }
+    }
 
     $tmpDir = Join-Path $env:TEMP ('agy-fetch-upstream-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
     try {
-        $zipPath = Join-Path $tmpDir $zipAsset.name
-        Write-Step ('下载上游包: ' + $zipAsset.name + ' ...')
-        Invoke-DownloadFile $zipAsset.browser_download_url $zipPath
+        $zipPath = Join-Path $tmpDir $assetName
+        Write-Step ('下载上游包: ' + $assetName + ' ...')
+        Invoke-DownloadFile $downloadUrl $zipPath
 
         $actualHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-        if ($sumsAsset) {
+        if ($usePinned) {
+            if ($actualHash -ne $expectedHash) {
+                throw ('锁定 SHA256 校验失败! 预期=' + $expectedHash + ' 实际=' + $actualHash)
+            }
+            Write-Ok ('锁定 SHA256 校验通过: ' + $actualHash)
+        } elseif (-not [string]::IsNullOrWhiteSpace($sumsUrl)) {
             $sumsPath = Join-Path $tmpDir 'SHA256SUMS.txt'
-            Invoke-DownloadFile $sumsAsset.browser_download_url $sumsPath
-            $expectedHash = Resolve-Sha256FromSums $sumsPath $zipAsset.name
+            Invoke-DownloadFile $sumsUrl $sumsPath
+            $expectedHash = Resolve-Sha256FromSums $sumsPath $assetName
             if (-not $expectedHash) {
-                throw ('SHA256SUMS.txt 中未找到 ' + $zipAsset.name + ' 的校验项')
+                throw ('SHA256SUMS.txt 中未找到 ' + $assetName + ' 的校验项')
             }
             if ($actualHash -ne $expectedHash) {
                 throw ('SHA256 校验失败! 预期=' + $expectedHash + ' 实际=' + $actualHash)
@@ -117,7 +171,7 @@ function Install-UpstreamAntigravityProxy {
             $srcRoot = $topItems[0].FullName
         }
 
-        $protected = @('agy-proxy', 'uninstall.bat', 'README.md', 'README.en.md', 'LICENSE', 'THIRD_PARTY_LICENSES', '.git', '.github', '.gitignore', '.gitattributes')
+        $protected = @('agy-proxy', 'uninstall.bat', 'README.md', 'README.en.md', 'LICENSE', 'upstream-lock.json', 'THIRD_PARTY_LICENSES', '.git', '.github', '.gitignore', '.gitattributes')
         foreach ($item in @(Get-ChildItem -LiteralPath $srcRoot -Force)) {
             if ($protected -contains $item.Name) { continue }
             $dst = Join-Path $RepoRoot $item.Name
@@ -133,14 +187,15 @@ function Install-UpstreamAntigravityProxy {
         }
 
         $metaText = @(
-            'Upstream: https://github.com/yuaotian/antigravity-proxy',
+            ('Upstream: https://github.com/' + $repo),
             ('Tag: ' + $tag),
-            ('Asset: ' + $zipAsset.name),
+            ('Asset: ' + $assetName),
             ('SHA256: ' + $actualHash),
+            ('Pinned: ' + $(if ($usePinned) { 'true' } else { 'false' })),
             ('FetchedAtUTC: ' + (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'))
         ) -join "`r`n"
         [IO.File]::WriteAllText((Join-Path $RepoRoot 'UPSTREAM_VERSION.txt'), $metaText + "`r`n", (New-Object System.Text.UTF8Encoding($false)))
-        Write-Ok ('已集成上游 antigravity-proxy ' + $tag + ' 到: ' + $RepoRoot)
+        Write-Ok ('已集成上游 ' + $repo + ' ' + $tag + ' 到: ' + $RepoRoot)
     } finally {
         Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
     }
@@ -156,29 +211,60 @@ function Install-MihomoCore {
         return
     }
 
-    $apiUrl = if ($MihomoTag -eq 'latest' -or [string]::IsNullOrWhiteSpace($MihomoTag)) {
-        'https://api.github.com/repos/MetaCubeX/mihomo/releases/latest'
-    } else {
-        'https://api.github.com/repos/MetaCubeX/mihomo/releases/tags/' + $MihomoTag
-    }
-
-    Write-Step ('正在查询官方 MetaCubeX/mihomo Release (' + $MihomoTag + ') ...')
-    $rel = Invoke-ApiJson $apiUrl
-    $tag = [string]$rel.tag_name
-    $asset = @($rel.assets | Where-Object { $_.name -match '^mihomo-windows-amd64-v3-v[0-9].*\.zip$' }) | Select-Object -First 1
-    if (-not $asset) {
-        $asset = @($rel.assets | Where-Object { $_.name -match '^mihomo-windows-amd64-v[0-9].*\.zip$' }) | Select-Object -First 1
-    }
-    if (-not $asset) {
-        throw ('未在 MetaCubeX/mihomo ' + $tag + ' 中找到 Windows amd64 zip 资产')
+    $repo = 'MetaCubeX/mihomo'
+    $effectiveTag = $MihomoTag
+    if ([string]::IsNullOrWhiteSpace($effectiveTag)) {
+        if (Test-Path -LiteralPath $LockPath -PathType Leaf) {
+            $lock = Get-UpstreamLock
+            if ($lock -and $lock.mihomo -and -not [string]::IsNullOrWhiteSpace([string]$lock.mihomo.tag)) {
+                $effectiveTag = [string]$lock.mihomo.tag
+            }
+            if ($lock -and $lock.mihomo -and -not [string]::IsNullOrWhiteSpace([string]$lock.mihomo.repo)) {
+                $repo = [string]$lock.mihomo.repo
+            }
+        }
+        if ([string]::IsNullOrWhiteSpace($effectiveTag)) { $effectiveTag = 'latest' }
     }
 
     $tmpDir = Join-Path $env:TEMP ('agy-fetch-mihomo-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
     try {
-        $zipPath = Join-Path $tmpDir $asset.name
-        Write-Step ('下载 Mihomo 内核: ' + $asset.name + ' ...')
-        Invoke-DownloadFile $asset.browser_download_url $zipPath
+        $zipPath = ''
+        $tag = $effectiveTag
+
+        if ($effectiveTag -ne 'latest') {
+            $directAsset = 'mihomo-windows-amd64-v3-' + $effectiveTag + '.zip'
+            $directUrl = 'https://github.com/' + $repo + '/releases/download/' + $effectiveTag + '/' + $directAsset
+            $zipPath = Join-Path $tmpDir $directAsset
+            try {
+                Write-Step ('使用锁定 Mihomo 版本: ' + $effectiveTag + ' (' + $directAsset + ') ...')
+                Invoke-DownloadFile $directUrl $zipPath
+            } catch {
+                $zipPath = ''
+            }
+        }
+
+        if (-not $zipPath -or -not (Test-Path -LiteralPath $zipPath -PathType Leaf)) {
+            $apiUrl = if ($effectiveTag -eq 'latest') {
+                'https://api.github.com/repos/' + $repo + '/releases/latest'
+            } else {
+                'https://api.github.com/repos/' + $repo + '/releases/tags/' + $effectiveTag
+            }
+            Write-Step ('正在查询官方 ' + $repo + ' Release (' + $effectiveTag + ') ...')
+            $rel = Invoke-ApiJson $apiUrl
+            $tag = [string]$rel.tag_name
+            $asset = @($rel.assets | Where-Object { $_.name -match '^mihomo-windows-amd64-v3-v[0-9].*\.zip$' }) | Select-Object -First 1
+            if (-not $asset) {
+                $asset = @($rel.assets | Where-Object { $_.name -match '^mihomo-windows-amd64-v[0-9].*\.zip$' }) | Select-Object -First 1
+            }
+            if (-not $asset) {
+                throw ('未在 ' + $repo + ' ' + $tag + ' 中找到 Windows amd64 zip 资产')
+            }
+            $zipPath = Join-Path $tmpDir $asset.name
+            Write-Step ('下载 Mihomo 内核: ' + $asset.name + ' ...')
+            Invoke-DownloadFile $asset.browser_download_url $zipPath
+        }
+
         $extractDir = Join-Path $tmpDir 'extracted'
         Expand-Archive -LiteralPath $zipPath -DestinationPath $extractDir -Force
         $exe = @(Get-ChildItem -LiteralPath $extractDir -Filter 'mihomo*.exe' -File -Recurse) | Select-Object -First 1

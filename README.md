@@ -30,6 +30,7 @@
 ```text
 agy-proxy-manager/
 ├── uninstall.bat                         # 一键卸载切回宿主机 TUN（ASCII + CRLF）
+├── upstream-lock.json                    # 绑定经测试验证的上游版本与精确 SHA-256
 ├── README.md / README.en.md
 ├── LICENSE                               # MIT
 ├── THIRD_PARTY_LICENSES/
@@ -38,8 +39,8 @@ agy-proxy-manager/
     ├── agy-mihomo.bat                    # 命令行交互菜单 / 子命令入口
     ├── agy-mihomo.ps1                    # 独立 Mihomo 编排、防套娃、配置原子读写核心脚本
     ├── uninstall-proxy.ps1               # 一键卸载与自检脚本
-    ├── fetch-deps.ps1                    # 一键下载并校验上游包 / Mihomo 内核 / Geo 数据库
-    ├── agy-mihomo.tests.ps1              # PowerShell 单元测试套件（19 项）
+    ├── fetch-deps.ps1                    # 按 upstream-lock.json 拉取并校验上游包 / Mihomo
+    ├── agy-mihomo.tests.ps1              # PowerShell 单元测试套件（20 项）
     ├── mihomo/
     │   ├── config.example.yaml           # 脱敏示例配置（复制为 config.yaml 后填入节点）
     │   └── README.md                     # 内核与配置放置说明
@@ -55,11 +56,11 @@ agy-proxy-manager/
 
 ### 方式一：下载「一体化整合包」（推荐 ⭐）
 
-Git 源码仓库本身保持纯净（不提交二进制文件），但每个 [GitHub Release](../../releases) 都会由 GitHub Actions 自动拉取官方最新上游 [`yuaotian/antigravity-proxy`](https://github.com/yuaotian/antigravity-proxy) 发行包并**通过上游 `SHA256SUMS.txt` 完整校验**后，打包出开箱即用的 `agy-proxy-manager-<tag>-bundle-win-x64.zip`。
+为防止上游破坏性更新导致兼容问题，**每个 `agy-proxy-manager` 发布版均通过 [`upstream-lock.json`](upstream-lock.json) 严格绑定一个经过测试的上游版本**（当前锁定 [`yuaotian/antigravity-proxy` **`v2.6.7`**](https://github.com/yuaotian/antigravity-proxy/releases/tag/v2.6.7) 与精确 SHA-256 哈希）。GitHub Actions 会在发布时按锁定版本自动拉取、强校验哈希并打成开箱即用的 `agy-proxy-manager-<tag>-bundle-win-x64.zip`。
 
-1. 前往 [Releases](../../releases) 下载 **`agy-proxy-manager-<tag>-bundle-win-x64.zip`** 并解压到任意目录（已内置上游 `ide/`、`launcher/`、`doctor.ps1` 与编译好的 `AgyProxyManager.exe`）。
+1. 前往 [Releases](../../releases) 下载 **`agy-proxy-manager-<tag>-bundle-win-x64.zip`** 并解压到任意目录（已内置与当前版本绑定验证的上游 `ide/`、`launcher/`、`doctor.ps1` 与编译好的 `AgyProxyManager.exe`）。
 2. 准备独立 Mihomo 内核（GPL-3.0，不包含在压缩包内）与个人节点配置：
-   - 可直接运行脚本自动下载官方 `MetaCubeX/mihomo` 内核与 Geo 数据库：
+   - 可直接运行脚本自动下载 [`upstream-lock.json`](upstream-lock.json) 建议的 `MetaCubeX/mihomo` 内核与 Geo 数据库：
      ```powershell
      powershell.exe -NoProfile -ExecutionPolicy Bypass -File "agy-proxy\fetch-deps.ps1" -Mihomo -Geo
      ```
@@ -72,10 +73,10 @@ Git 源码仓库本身保持纯净（不提交二进制文件），但每个 [Gi
 
 ### 方式二：仅下载增量包 / 从源码构建
 
-- 若你本机已经解压了上游 `antigravity-proxy`，可下载 [Releases](../../releases) 中的 **`agy-proxy-manager-<tag>-addon-win-x64.zip`**，直接覆盖解压到上游目录根目录即可。
+- 若你本机已经解压了对应兼容版本的上游 `antigravity-proxy`，可下载 [Releases](../../releases) 中的 **`agy-proxy-manager-<tag>-addon-win-x64.zip`**，直接覆盖解压到上游目录根目录即可。
 - 若直接 `git clone` 本仓库开发或自用，可按顺序执行：
   ```powershell
-  # 1) 一键拉取并 SHA256 校验上游包 + 下载 Mihomo 内核与 Geo 数据库（需代理时可加 -Proxy http://127.0.0.1:7890）
+  # 1) 按 upstream-lock.json 拉取并严格校验锁定版本（如需强行测试其他版本，可加 -UpstreamTag <tag>）
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File "agy-proxy\fetch-deps.ps1" -Upstream -Mihomo -Geo
 
   # 2) 编译 GUI 并运行 --self-test 自检
@@ -114,7 +115,7 @@ Git 源码仓库本身保持纯净（不提交二进制文件），但每个 [Gi
 ## 本地测试与构建
 
 ```powershell
-# 运行 19 项 PowerShell 单元测试
+# 运行 20 项 PowerShell 单元测试
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "agy-proxy\agy-mihomo.tests.ps1"
 
 # 编译 GUI 并运行 --self-test（含布局、偏好持久化、UTF-8 捕获、子进程管道分离回归测试）

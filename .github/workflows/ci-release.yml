@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       upstream_tag:
-        description: 'Upstream yuaotian/antigravity-proxy release tag (default: latest)'
+        description: 'Optional override for upstream tag (empty = use pinned upstream-lock.json)'
         required: false
-        default: 'latest'
+        default: ''
 
 permissions:
   contents: write
@@ -51,11 +51,11 @@ jobs:
         run: |
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File "agy-proxy\gui\build.ps1" -RunSelfTest
 
-      - name: Package addon & bundled release archives (with verified upstream antigravity-proxy)
+      - name: Package addon & pinned bundled release archives
         shell: powershell
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          UPSTREAM_TAG: ${{ inputs.upstream_tag || 'latest' }}
+          UPSTREAM_TAG: ${{ inputs.upstream_tag || '' }}
         run: |
           $ErrorActionPreference = 'Stop'
           $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'dev-' + $env:GITHUB_SHA.Substring(0, 7) }
@@ -65,7 +65,7 @@ jobs:
           if (Test-Path $addonStage) { Remove-Item $addonStage -Recurse -Force }
           New-Item -ItemType Directory -Path (Join-Path $addonStage 'agy-proxy\mihomo'), (Join-Path $addonStage 'agy-proxy\gui'), (Join-Path $addonStage 'THIRD_PARTY_LICENSES') -Force | Out-Null
 
-          Copy-Item 'LICENSE', 'README.md', 'README.en.md', 'uninstall.bat' -Destination $addonStage -Force
+          Copy-Item 'LICENSE', 'README.md', 'README.en.md', 'uninstall.bat', 'upstream-lock.json' -Destination $addonStage -Force
           Copy-Item 'THIRD_PARTY_LICENSES\antigravity-proxy-LICENSE.txt' -Destination (Join-Path $addonStage 'THIRD_PARTY_LICENSES') -Force
           Copy-Item 'agy-proxy\agy-mihomo.bat', 'agy-proxy\agy-mihomo.ps1', 'agy-proxy\uninstall-proxy.ps1', 'agy-proxy\fetch-deps.ps1' -Destination (Join-Path $addonStage 'agy-proxy') -Force
           Copy-Item 'agy-proxy\mihomo\config.example.yaml', 'agy-proxy\mihomo\README.md' -Destination (Join-Path $addonStage 'agy-proxy\mihomo') -Force
@@ -75,13 +75,18 @@ jobs:
           Compress-Archive -Path (Join-Path $addonStage '*') -DestinationPath $addonZip -Force
           Write-Host "Packaged addon: $addonZip"
 
-          # 2) All-in-one bundled package (upstream yuaotian/antigravity-proxy verified via SHA256SUMS + agy-proxy-manager)
+          # 2) All-in-one bundled package (strictly pinned via upstream-lock.json unless manually overridden)
           $bundleStage = Join-Path $env:RUNNER_TEMP 'agy-proxy-manager-bundle'
           if (Test-Path $bundleStage) { Remove-Item $bundleStage -Recurse -Force }
           Copy-Item -Path $addonStage -Destination $bundleStage -Recurse -Force
 
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $bundleStage 'agy-proxy\fetch-deps.ps1') -Upstream -UpstreamTag $env:UPSTREAM_TAG
-          if ($LASTEXITCODE -ne 0) { throw 'Failed to fetch & verify upstream antigravity-proxy release.' }
+          $fetchScript = Join-Path $bundleStage 'agy-proxy\fetch-deps.ps1'
+          if (-not [string]::IsNullOrWhiteSpace($env:UPSTREAM_TAG)) {
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File $fetchScript -Upstream -UpstreamTag $env:UPSTREAM_TAG
+          } else {
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File $fetchScript -Upstream
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to fetch & verify pinned upstream antigravity-proxy release.' }
 
           if (-not (Test-Path -LiteralPath (Join-Path $bundleStage 'ide\version.dll') -PathType Leaf)) {
             throw 'Bundled package verification failed: ide\version.dll missing.'
@@ -94,11 +99,32 @@ jobs:
           Compress-Archive -Path (Join-Path $bundleStage '*') -DestinationPath $bundleZip -Force
           Write-Host "Packaged bundle: $bundleZip"
 
+          $lock = Get-Content -LiteralPath 'upstream-lock.json' -Raw -Encoding UTF8 | ConvertFrom-Json
           $upInfo = Get-Content -LiteralPath (Join-Path $bundleStage 'UPSTREAM_VERSION.txt') -Raw -Encoding UTF8
           Write-Host "Upstream info:`n$upInfo"
 
+          $notesPath = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          $notes = @(
+            '## Pinned Upstream Compatibility',
+            '',
+            ('| Component | Version | Verified Asset / Notes |'),
+            ('| --- | --- | --- |'),
+            ("| [yuaotian/antigravity-proxy](https://github.com/$($lock.antigravityProxy.repo)) | ``$($lock.antigravityProxy.tag)`` | ``$($lock.antigravityProxy.asset)`` (SHA-256: ``$($lock.antigravityProxy.sha256)``) |"),
+            ("| [MetaCubeX/mihomo](https://github.com/$($lock.mihomo.repo)) (recommended) | ``$($lock.mihomo.tag)`` | Not bundled (GPL-3.0); run ``agy-proxy\fetch-deps.ps1 -Mihomo -Geo`` |"),
+            '',
+            '## Release Packages',
+            '',
+            ('- **`' + $bundleZip + '`** (Recommended): All-in-one package with the pinned SHA-256 verified upstream `antigravity-proxy` + compiled `AgyProxyManager.exe`.'),
+            ('- **`' + $addonZip + '`** : Addon-only files for users who already have upstream `antigravity-proxy` extracted.'),
+            '',
+            '---',
+            ''
+          ) -join "`n"
+          [IO.File]::WriteAllText($notesPath, $notes, [Text.UTF8Encoding]::new($false))
+
           "ADDON_ZIP=$addonZip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "BUNDLE_ZIP=$bundleZip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "RELEASE_NOTES_PATH=$notesPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -112,6 +138,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          body_path: ${{ env.RELEASE_NOTES_PATH }}
           files: |
             ${{ env.BUNDLE_ZIP }}
             ${{ env.ADDON_ZIP }}

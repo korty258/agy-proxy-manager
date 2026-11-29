@@ -30,6 +30,10 @@ public sealed class TrayIconService : IDisposable
     private const uint TPM_RETURNCMD = 0x0100;
     private const uint TPM_RIGHTBUTTON = 0x0002;
 
+    private const uint IMAGE_ICON = 1;
+    private const uint LR_LOADFROMFILE = 0x00000010;
+    private const uint DI_NORMAL = 0x0003;
+
     private const int ID_SHOW = 1001;
     private const int ID_START = 1002;
     private const int ID_UNINSTALL = 1003;
@@ -38,6 +42,7 @@ public sealed class TrayIconService : IDisposable
 
     private delegate IntPtr WndProcDelegate(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
+    private readonly string? _baseIconPath;
     private readonly WndProcDelegate _wndProc;
     private readonly IntPtr _msgHwnd;
     private IntPtr _currentHIcon;
@@ -54,8 +59,12 @@ public sealed class TrayIconService : IDisposable
     public event Action? RefreshRequested;
     public event Action? ExitRequested;
 
-    public TrayIconService()
+    public TrayIconService(string? baseIconPath = null)
     {
+        _baseIconPath = !string.IsNullOrEmpty(baseIconPath)
+            ? baseIconPath
+            : Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
+
         try { SetPreferredAppMode(1); FlushMenuThemes(); } catch { }
 
         _wndProc = WindowProc;
@@ -93,7 +102,7 @@ public sealed class TrayIconService : IDisposable
 
         if (_currentHIcon == IntPtr.Zero || _lastBadgeBgra != argbColor)
         {
-            IntPtr next = CreateShieldHIcon(argbColor);
+            IntPtr next = CreateTrayHIcon(argbColor, _baseIconPath);
             if (next != IntPtr.Zero)
             {
                 IntPtr old = _currentHIcon;
@@ -131,9 +140,17 @@ public sealed class TrayIconService : IDisposable
 
     public static bool VerifyIconGeneration()
     {
-        IntPtr icon = CreateShieldHIcon(0xFF10B981);
-        if (icon == IntPtr.Zero) return false;
-        DestroyIcon(icon);
+        string candidate = Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
+        if (File.Exists(candidate))
+        {
+            IntPtr custom = CreateTrayHIcon(0xFF10B981, candidate);
+            if (custom == IntPtr.Zero) return false;
+            DestroyIcon(custom);
+        }
+
+        IntPtr fallback = CreateShieldHIcon(0xFF10B981);
+        if (fallback == IntPtr.Zero) return false;
+        DestroyIcon(fallback);
         return true;
     }
 
@@ -212,6 +229,127 @@ public sealed class TrayIconService : IDisposable
         }
     }
 
+    private static unsafe IntPtr CreateTrayHIcon(uint badgeArgb, string? baseIconPath)
+    {
+        if (string.IsNullOrEmpty(baseIconPath) || !File.Exists(baseIconPath))
+        {
+            return CreateShieldHIcon(badgeArgb);
+        }
+
+        IntPtr baseIcon = LoadImageW(IntPtr.Zero, baseIconPath, IMAGE_ICON, 32, 32, LR_LOADFROMFILE);
+        if (baseIcon == IntPtr.Zero)
+        {
+            return CreateShieldHIcon(badgeArgb);
+        }
+
+        const int size = 32;
+        var bi = new BITMAPINFOHEADER
+        {
+            biSize = (uint)Marshal.SizeOf<BITMAPINFOHEADER>(),
+            biWidth = size,
+            biHeight = -size,
+            biPlanes = 1,
+            biBitCount = 32,
+            biCompression = 0
+        };
+
+        IntPtr hbmColor = CreateDIBSection(IntPtr.Zero, ref bi, 0, out IntPtr bitsPtr, IntPtr.Zero, 0);
+        IntPtr hbmMask = hbmColor != IntPtr.Zero ? CreateBitmap(size, size, 1, 1, IntPtr.Zero) : IntPtr.Zero;
+        IntPtr hdc = hbmMask != IntPtr.Zero ? CreateCompatibleDC(IntPtr.Zero) : IntPtr.Zero;
+
+        if (hbmColor == IntPtr.Zero || bitsPtr == IntPtr.Zero || hbmMask == IntPtr.Zero || hdc == IntPtr.Zero)
+        {
+            if (hdc != IntPtr.Zero) DeleteDC(hdc);
+            if (hbmMask != IntPtr.Zero) DeleteObject(hbmMask);
+            if (hbmColor != IntPtr.Zero) DeleteObject(hbmColor);
+            DestroyIcon(baseIcon);
+            return CreateShieldHIcon(badgeArgb);
+        }
+
+        IntPtr oldBmp = IntPtr.Zero;
+        try
+        {
+            uint* px = (uint*)bitsPtr;
+            for (int i = 0; i < size * size; i++) px[i] = 0;
+
+            oldBmp = SelectObject(hdc, hbmColor);
+            bool drawn = DrawIconEx(hdc, 0, 0, baseIcon, size, size, 0, IntPtr.Zero, DI_NORMAL);
+            GdiFlush();
+            SelectObject(hdc, oldBmp);
+            oldBmp = IntPtr.Zero;
+
+            if (!drawn)
+            {
+                return CreateShieldHIcon(badgeArgb);
+            }
+
+            // Overlay crisp status badge dot at bottom-right corner
+            const float cx = 25.5f;
+            const float cy = 25.5f;
+            const float ringR = 5.8f;
+            const float fillR = 4.2f;
+            const uint ringRgb = 0x000F172Au;
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x + 0.5f) - cx;
+                    float dy = (y + 0.5f) - cy;
+                    float dist = MathF.Sqrt(dx * dx + dy * dy);
+                    if (dist <= fillR)
+                    {
+                        px[y * size + x] = 0xFF000000u | (badgeArgb & 0x00FFFFFFu);
+                    }
+                    else if (dist <= ringR)
+                    {
+                        float alphaFactor = Math.Clamp(ringR + 0.7f - dist, 0f, 1f);
+                        uint existing = px[y * size + x];
+                        px[y * size + x] = BlendPremul(existing, ringRgb, alphaFactor);
+                    }
+                }
+            }
+
+            var ii = new ICONINFO
+            {
+                fIcon = true,
+                xHotspot = 0,
+                yHotspot = 0,
+                hbmMask = hbmMask,
+                hbmColor = hbmColor
+            };
+            return CreateIconIndirect(ref ii);
+        }
+        finally
+        {
+            if (oldBmp != IntPtr.Zero) SelectObject(hdc, oldBmp);
+            DeleteDC(hdc);
+            DeleteObject(hbmMask);
+            DeleteObject(hbmColor);
+            DestroyIcon(baseIcon);
+        }
+    }
+
+    private static uint BlendPremul(uint bgBgra, uint fgRgb, float coverage)
+    {
+        if (coverage >= 0.999f) return 0xFF000000u | (fgRgb & 0x00FFFFFFu);
+        float bgA = ((bgBgra >> 24) & 0xFF) / 255f;
+        float bgR = ((bgBgra >> 16) & 0xFF);
+        float bgG = ((bgBgra >> 8) & 0xFF);
+        float bgB = (bgBgra & 0xFF);
+
+        float fgR = ((fgRgb >> 16) & 0xFF);
+        float fgG = ((fgRgb >> 8) & 0xFF);
+        float fgB = (fgRgb & 0xFF);
+
+        float inv = 1f - coverage;
+        byte outA = (byte)Math.Clamp((coverage + bgA * inv) * 255f, 0f, 255f);
+        byte outR = (byte)Math.Clamp(fgR * coverage + bgR * inv, 0f, 255f);
+        byte outG = (byte)Math.Clamp(fgG * coverage + bgG * inv, 0f, 255f);
+        byte outB = (byte)Math.Clamp(fgB * coverage + bgB * inv, 0f, 255f);
+        return ((uint)outA << 24) | ((uint)outR << 16) | ((uint)outG << 8) | outB;
+    }
+
     private static unsafe IntPtr CreateShieldHIcon(uint badgeArgb)
     {
         const int size = 32;
@@ -219,10 +357,10 @@ public sealed class TrayIconService : IDisposable
         {
             biSize = (uint)Marshal.SizeOf<BITMAPINFOHEADER>(),
             biWidth = size,
-            biHeight = -size, // top-down DIB
+            biHeight = -size,
             biPlanes = 1,
             biBitCount = 32,
-            biCompression = 0 // BI_RGB
+            biCompression = 0
         };
 
         IntPtr hbmColor = CreateDIBSection(IntPtr.Zero, ref bi, 0, out IntPtr bitsPtr, IntPtr.Zero, 0);
@@ -240,7 +378,6 @@ public sealed class TrayIconService : IDisposable
             uint* px = (uint*)bitsPtr;
             const uint fillColor = 0xFF1E293B;
 
-            // Render anti-aliased shield polygon with inner colored dot
             (float x, float y)[] poly =
             [
                 (16f, 2f), (28f, 6.5f), (27f, 17.5f), (16f, 30f), (5f, 17.5f), (4f, 6.5f)
@@ -496,8 +633,29 @@ public sealed class TrayIconService : IDisposable
     private static extern IntPtr CreateBitmap(int nWidth, int nHeight, uint nPlanes, uint nBitCount, IntPtr lpBits);
 
     [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr SelectObject(IntPtr hdc, IntPtr h);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeleteDC(IntPtr hdc);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GdiFlush();
+
+    [DllImport("gdi32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DeleteObject(IntPtr ho);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr LoadImageW(IntPtr hInst, string name, uint type, int cx, int cy, uint fuLoad);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DrawIconEx(IntPtr hdc, int xLeft, int yTop, IntPtr hIcon, int cxWidth, int cyWidth, uint istepIfAniCur, IntPtr hbrFlickerFreeDraw, uint diFlags);
 
     [DllImport("user32.dll")]
     private static extern IntPtr CreateIconIndirect(ref ICONINFO piconinfo);

@@ -7,11 +7,10 @@ agy-proxy/mihomo/*.exe
 agy-proxy/mihomo/*.dat
 agy-proxy/mihomo/*.mmdb
 
-# Compiled binaries, WinUI 3 publish outputs, and generated icons (distributed via GitHub Releases)
+# Compiled binaries, WinUI 3 publish outputs (distributed via GitHub Releases)
 agy-proxy/gui/publish/
 agy-proxy/gui/src/bin/
 agy-proxy/gui/src/obj/
-agy-proxy/gui/src/Assets/app.ico
 agy-proxy/gui/AgyProxyManager.exe
 agy-proxy/gui/app.ico
 

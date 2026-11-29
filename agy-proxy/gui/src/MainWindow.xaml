@@ -24,7 +24,7 @@
         <!-- Row 0: Custom Fluent Title Bar -->
         <Grid x:Name="AppTitleBar" Grid.Row="0" Background="Transparent">
             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <FontIcon Glyph="&#xEA18;" FontSize="15" Foreground="#38BDF8" />
+                <Image Source="ms-appx:///Assets/app-icon.png" Width="20" Height="20" VerticalAlignment="Center" />
                 <TextBlock Text="Antigravity 独立代理控制台" FontSize="12" FontWeight="SemiBold"
                            Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
                 <Border Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="4" Padding="6,1">

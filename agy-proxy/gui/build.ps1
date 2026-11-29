@@ -36,38 +36,14 @@ if (-not $dotnet) {
 $env:DOTNET_ROOT = Split-Path -Parent $dotnet
 $env:DOTNET_MULTILEVEL_LOOKUP = '0'
 
-if (-not (Test-Path -LiteralPath $AssetsDir -PathType Container)) {
-    New-Item -ItemType Directory -Path $AssetsDir -Force | Out-Null
-}
 $iconPath = Join-Path $AssetsDir 'app.ico'
-try {
-    Add-Type -AssemblyName System.Drawing
-    $bmp = New-Object System.Drawing.Bitmap(48, 48)
-    $g = [System.Drawing.Graphics]::FromImage($bmp)
-    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-    $g.Clear([System.Drawing.Color]::Transparent)
-    $pts = [System.Drawing.PointF[]]@(
-        (New-Object System.Drawing.PointF(24, 3)),
-        (New-Object System.Drawing.PointF(42, 10)),
-        (New-Object System.Drawing.PointF(40, 27)),
-        (New-Object System.Drawing.PointF(24, 45)),
-        (New-Object System.Drawing.PointF(8, 27)),
-        (New-Object System.Drawing.PointF(6, 10))
-    )
-    $fill = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(15, 23, 42))
-    $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(14, 165, 233), 3.5)
-    $dot = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(16, 185, 129))
-    $g.FillPolygon($fill, $pts)
-    $g.DrawPolygon($pen, $pts)
-    $g.FillEllipse($dot, 16, 16, 16, 16)
-    $hIcon = $bmp.GetHicon()
-    $ico = [System.Drawing.Icon]::FromHandle($hIcon)
-    $fs = New-Object System.IO.FileStream($iconPath, [System.IO.FileMode]::Create)
-    $ico.Save($fs)
-    $fs.Close()
-    $ico.Dispose()
-    $dot.Dispose(); $pen.Dispose(); $fill.Dispose(); $g.Dispose(); $bmp.Dispose()
-} catch { }
+$pngPath = Join-Path $AssetsDir 'app-icon.png'
+if (-not (Test-Path -LiteralPath $iconPath -PathType Leaf)) {
+    throw ('缺少应用图标: ' + $iconPath)
+}
+if (-not (Test-Path -LiteralPath $pngPath -PathType Leaf)) {
+    throw ('缺少标题栏图标: ' + $pngPath)
+}
 
 if (Test-Path -LiteralPath $PublishDir -PathType Container) {
     Remove-Item -LiteralPath $PublishDir -Recurse -Force

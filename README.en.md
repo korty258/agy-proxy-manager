@@ -16,8 +16,8 @@ It runs a dedicated loopback-only Mihomo instance exclusively for Antigravity—
 - **Host TUN Double-Proxy Guard**
   - Detects active host TUN adapters (`Meta Tunnel`, `Wintun`, `Clash`, `Mihomo`, `sing-tun`, etc.) in real time.
   - Blocks accidental double-proxying by default (with explicit `-AllowHostTun` CLI override or GUI confirmation dialog).
-- **Zero-Dependency Native Dark GUI (`AgyProxyManager.exe`)**
-  - Pure C# compiled with built-in Windows .NET Framework 4.x `csc.exe` (~75 KB single executable, no external runtimes).
+- **Modern Native Dark GUI (`AgyProxyManager.exe`, WinUI 3 + .NET 10)**
+  - Built with **WinUI 3 (Windows App SDK) + .NET 10**, featuring Windows 11 Mica backdrop, Fluent Design 2 controls, Segoe Fluent Icons, and fully self-contained packaging in Releases (zero pre-installed runtimes required).
   - Live 2×2 dashboard (Mihomo kernel, DLL patch & process injection ratio, host TUN guard, active outlet & shortcuts), live hot-switching without restarting Antigravity, automatic preference persistence (`agy-proxy/data/preferences.json`), silent minimize-to-tray, and real-time UTF-8 log streaming.
 - **Reversible State Transitions**
   - **Stop Mihomo (`stop`)**: Terminates only this instance (verifying both executable path and runtime config path—never touching Clash Verge's Mihomo) and restores `config.json` back to the pre-managed upstream state.

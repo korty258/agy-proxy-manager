@@ -7,28 +7,39 @@ param(
 $ErrorActionPreference = 'Stop'
 $GuiDir = $PSScriptRoot
 $SrcDir = Join-Path $GuiDir 'src'
-$OutExe = Join-Path $GuiDir 'AgyProxyManager.exe'
+$AssetsDir = Join-Path $SrcDir 'Assets'
+$PublishDir = Join-Path $GuiDir 'publish'
+$Csproj = Join-Path $SrcDir 'AgyProxyManager.csproj'
+$OutExe = Join-Path $PublishDir 'AgyProxyManager.exe'
 
-$csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-if (-not (Test-Path -LiteralPath $csc -PathType Leaf)) {
-    throw ('找不到 .NET Framework 编译器: ' + $csc)
+$candidates = New-Object System.Collections.Generic.List[string]
+$cmdDotnet = (Get-Command dotnet -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source)
+if ($cmdDotnet) { $candidates.Add($cmdDotnet) }
+$userDotnet = Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet\dotnet.exe'
+$sysDotnet = Join-Path $env:ProgramFiles 'dotnet\dotnet.exe'
+foreach ($p in @($userDotnet, $sysDotnet)) {
+    if ($p -and ($candidates -notcontains $p)) { $candidates.Add($p) }
 }
 
-$sources = @(
-    (Join-Path $SrcDir 'Program.cs'),
-    (Join-Path $SrcDir 'ProxyPaths.cs'),
-    (Join-Path $SrcDir 'StatusMonitor.cs'),
-    (Join-Path $SrcDir 'ScriptRunner.cs'),
-    (Join-Path $SrcDir 'Theme.cs'),
-    (Join-Path $SrcDir 'ModernControls.cs'),
-    (Join-Path $SrcDir 'MainForm.cs')
-)
-
-foreach ($s in $sources) {
-    if (-not (Test-Path -LiteralPath $s -PathType Leaf)) { throw ('缺少源码文件: ' + $s) }
+$dotnet = ''
+foreach ($cand in $candidates) {
+    if (-not (Test-Path -LiteralPath $cand -PathType Leaf)) { continue }
+    $sdks = & $cand --list-sdks 2>$null
+    if ($LASTEXITCODE -eq 0 -and ($sdks | Where-Object { $_ -match '^10\.' })) {
+        $dotnet = $cand
+        break
+    }
 }
+if (-not $dotnet) {
+    throw '未检测到 .NET 10 SDK，请安装 .NET 10 SDK（系统级 winget install Microsoft.DotNet.SDK.10 或用户级 dotnet-install.ps1 -Channel 10.0）'
+}
+$env:DOTNET_ROOT = Split-Path -Parent $dotnet
+$env:DOTNET_MULTILEVEL_LOOKUP = '0'
 
-$iconPath = Join-Path $GuiDir 'app.ico'
+if (-not (Test-Path -LiteralPath $AssetsDir -PathType Container)) {
+    New-Item -ItemType Directory -Path $AssetsDir -Force | Out-Null
+}
+$iconPath = Join-Path $AssetsDir 'app.ico'
 try {
     Add-Type -AssemblyName System.Drawing
     $bmp = New-Object System.Drawing.Bitmap(48, 48)
@@ -58,37 +69,28 @@ try {
     $dot.Dispose(); $pen.Dispose(); $fill.Dispose(); $g.Dispose(); $bmp.Dispose()
 } catch { }
 
-$argsList = @(
-    '/nologo',
-    '/target:winexe',
-    '/platform:x64',
-    '/optimize+',
-    '/codepage:65001',
-    '/utf8output',
-    '/warn:4',
-    '/warnaserror-',
-    ('/out:' + $OutExe),
-    '/r:System.dll',
-    '/r:System.Core.dll',
-    '/r:System.Drawing.dll',
-    '/r:System.Windows.Forms.dll',
-    '/r:System.Web.Extensions.dll',
-    '/r:System.Management.dll'
-)
-if (Test-Path -LiteralPath $iconPath -PathType Leaf) {
-    $argsList += ('/win32icon:' + $iconPath)
+if (Test-Path -LiteralPath $PublishDir -PathType Container) {
+    Remove-Item -LiteralPath $PublishDir -Recurse -Force
 }
-$argsList += $sources
 
-Write-Host '[build] 正在编译 AgyProxyManager.exe ...'
-$output = & $csc @argsList 2>&1
-if ($output) { $output | ForEach-Object { Write-Host $_ } }
+Write-Host '[build] 正在使用 .NET 10 + WinUI 3 (Windows App SDK Self-Contained) 发布 AgyProxyManager.exe ...'
+& $dotnet publish $Csproj `
+    -c Release `
+    -r win-x64 `
+    --self-contained true `
+    -p:Platform=x64 `
+    -p:WindowsAppSDKSelfContained=true `
+    -o $PublishDir
 if ($LASTEXITCODE -ne 0) {
-    throw ('编译失败，退出码 ' + $LASTEXITCODE)
+    throw ('dotnet publish 失败，退出码 ' + $LASTEXITCODE)
 }
 
-$item = Get-Item -LiteralPath $OutExe
-Write-Host ('[build] 编译成功: ' + $OutExe + ' (' + [math]::Round($item.Length / 1KB, 1) + ' KB)')
+if (-not (Test-Path -LiteralPath $OutExe -PathType Leaf)) {
+    throw ('未找到发布产物: ' + $OutExe)
+}
+
+$totalBytes = (Get-ChildItem -LiteralPath $PublishDir -Recurse -File | Measure-Object -Property Length -Sum).Sum
+Write-Host ('[build] 发布成功: ' + $OutExe + ' (完整自包含目录 ' + [math]::Round($totalBytes / 1MB, 1) + ' MB)')
 
 if ($RunSelfTest) {
     Write-Host '[build] 正在执行 --self-test 自检 ...'

@@ -23,6 +23,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
       - name: Verify PowerShell UTF-8 BOM
         shell: pwsh
         run: |
@@ -46,7 +51,7 @@ jobs:
         run: |
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File "agy-proxy\agy-mihomo.tests.ps1"
 
-      - name: Build GUI and run --self-test
+      - name: Build WinUI 3 + .NET 10 GUI and run --self-test
         shell: powershell
         run: |
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File "agy-proxy\gui\build.ps1" -RunSelfTest
@@ -69,7 +74,8 @@ jobs:
           Copy-Item 'THIRD_PARTY_LICENSES\antigravity-proxy-LICENSE.txt' -Destination (Join-Path $addonStage 'THIRD_PARTY_LICENSES') -Force
           Copy-Item 'agy-proxy\agy-mihomo.bat', 'agy-proxy\agy-mihomo.ps1', 'agy-proxy\uninstall-proxy.ps1', 'agy-proxy\fetch-deps.ps1' -Destination (Join-Path $addonStage 'agy-proxy') -Force
           Copy-Item 'agy-proxy\mihomo\config.example.yaml', 'agy-proxy\mihomo\README.md' -Destination (Join-Path $addonStage 'agy-proxy\mihomo') -Force
-          Copy-Item 'agy-proxy\gui\AgyProxyManager.exe', 'agy-proxy\gui\README.md' -Destination (Join-Path $addonStage 'agy-proxy\gui') -Force
+          Copy-Item 'agy-proxy\gui\publish\*' -Destination (Join-Path $addonStage 'agy-proxy\gui') -Recurse -Force
+          Copy-Item 'agy-proxy\gui\README.md' -Destination (Join-Path $addonStage 'agy-proxy\gui') -Force
 
           $addonZip = "agy-proxy-manager-$tag-addon-win-x64.zip"
           Compress-Archive -Path (Join-Path $addonStage '*') -DestinationPath $addonZip -Force
@@ -94,6 +100,9 @@ jobs:
           if (-not (Test-Path -LiteralPath (Join-Path $bundleStage 'launcher\AntigravityLauncher.exe') -PathType Leaf)) {
             throw 'Bundled package verification failed: launcher\AntigravityLauncher.exe missing.'
           }
+          if (-not (Test-Path -LiteralPath (Join-Path $bundleStage 'agy-proxy\gui\AgyProxyManager.exe') -PathType Leaf)) {
+            throw 'Bundled package verification failed: agy-proxy\gui\AgyProxyManager.exe missing.'
+          }
 
           $bundleZip = "agy-proxy-manager-$tag-bundle-win-x64.zip"
           Compress-Archive -Path (Join-Path $bundleStage '*') -DestinationPath $bundleZip -Force
@@ -114,8 +123,8 @@ jobs:
             '',
             '## Release Packages',
             '',
-            ('- **`' + $bundleZip + '`** (Recommended): All-in-one package with the pinned SHA-256 verified upstream `antigravity-proxy` + compiled `AgyProxyManager.exe`.'),
-            ('- **`' + $addonZip + '`** : Addon-only files for users who already have upstream `antigravity-proxy` extracted.'),
+            ('- **`' + $bundleZip + '`** (Recommended): All-in-one WinUI 3 + .NET 10 self-contained package with the pinned SHA-256 verified upstream `antigravity-proxy` + compiled `AgyProxyManager.exe`.'),
+            ('- **`' + $addonZip + '`** : Addon-only self-contained package for users who already have upstream `antigravity-proxy` extracted.'),
             '',
             '---',
             ''

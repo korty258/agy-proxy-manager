@@ -16,9 +16,9 @@
 - **宿主机 TUN 防套娃保护**
   - 实时检测宿主机活跃 TUN 虚拟网卡（`Meta Tunnel` / `Wintun` / `Clash` / `Mihomo` / `sing-tun` 等）。
   - 当宿主机开启 TUN 时，默认阻断独立代理启动（CLI 支持 `-AllowHostTun` 覆盖，GUI 弹窗二次确认），防止双层代理套娃。
-- **原生深色 GUI 控制台（零第三方依赖）**
-  - 纯 C# + .NET Framework 4.x WinForms 编译成单文件 `AgyProxyManager.exe`（约 75 KB，无需安装额外运行时）。
-  - 实时 2×2 状态卡片（Mihomo 状态、补丁与进程注入数、TUN 防套娃监测、当前出口与快捷方式）、运行中热切换出口节点、自动记住上次选择的节点与模式（`agy-proxy/data/preferences.json`）、静默最小化托盘（无系统通知打扰）、实时 UTF-8 日志流。
+- **原生深色 GUI 控制台（WinUI 3 + .NET 10 · 全自包含零依赖）**
+  - 基于 **WinUI 3 (Windows App SDK) + .NET 10**，采用 Windows 11 Mica 云母材质、Fluent Design 2 控件与 Segoe Fluent Icons，Release 发行包内置完整自包含运行时，解压即用无需预先安装额外组件。
+  - 实时 2×2 状态卡片（Mihomo 状态、补丁与进程注入数、TUN 防套娃监测、当前出口与快捷方式）、运行中热切换出口节点、自动记住上次选择的节点与模式（`agy-proxy/data/preferences.json`）、原生 Win32 静默最小化托盘（无系统通知打扰）、可滚动复制的实时 UTF-8 日志流。
 - **可逆的状态切换**
   - **停止独立 Mihomo（`stop`）**：安全停止本实例 Mihomo（同时校验进程路径与运行配置，绝不误杀 Clash Verge 等其他 Mihomo），并将 `config.json` 精确还原为托管前的上游部署状态。
   - **一键卸载（`uninstall.bat`）**：安全关闭占用 `version.dll` 的 Antigravity 进程、停止本实例 Mihomo、清理安装目录补丁与代理快捷方式（保留官方 `Antigravity` 快捷方式与 `agy-proxy/mihomo/` 母本），一键回到官方纯净状态以配合宿主机 TUN 使用。
@@ -45,9 +45,9 @@ agy-proxy-manager/
     │   ├── config.example.yaml           # 脱敏示例配置（复制为 config.yaml 后填入节点）
     │   └── README.md                     # 内核与配置放置说明
     └── gui/
-        ├── build.ps1                     # 使用系统自带 csc.exe 编译与 --self-test 自检
+        ├── build.ps1                     # .NET 10 + WinUI 3 自包含发布与 --self-test 自检
         ├── README.md
-        └── src/                          # 零依赖 WinForms 深色 GUI 源码
+        └── src/                          # WinUI 3 + .NET 10 XAML / C# 源码（AgyProxyManager.csproj）
 ```
 
 ---

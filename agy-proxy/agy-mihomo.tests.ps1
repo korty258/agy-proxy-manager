@@ -423,6 +423,35 @@ try {
         Assert-True ([string]$lock.antigravityProxy.sha256 -match '^[0-9a-fA-F]{64}$') ('SHA-256 哈希格式无效: ' + $lock.antigravityProxy.sha256)
         Assert-True ($null -ne $lock.mihomo -and [string]$lock.mihomo.tag -match '^v\d+\.\d+\.\d+') ('mihomo 版本应绑定具体 tag: ' + $lock.mihomo.tag)
     }
+
+    Invoke-Test '检测到已启用的 agy-powertools 时自动透传调试端口参数并识别内置代理冲突' {
+        $f = Set-Fixture 'powertools-compat'
+        $mockHome = Join-Path $f 'home'
+        $pluginDir = Join-Path $mockHome '.gemini\config\plugins\agy-powertools'
+        $configDir = Join-Path $mockHome '.gemini\config'
+        $dataDirPt = Join-Path $mockHome '.gemini\antigravity\plugin_data\agy-powertools'
+        New-Item -ItemType Directory -Path $mockHome -Force | Out-Null
+
+        Assert-True (@(Get-UpstreamLaunchArgs -UserHome $mockHome -ExtraArgs @()).Count -eq 0) '未安装 Powertools 时不应附加调试参数'
+
+        New-Item -ItemType Directory -Path $pluginDir,$configDir,$dataDirPt -Force | Out-Null
+        Write-Fixture (Join-Path $pluginDir 'plugin.json') '{"name":"agy-powertools"}'
+        Write-Fixture (Join-Path $dataDirPt 'settings.json') '{"enabled":true,"proxyEnabled":true,"proxyUrl":"http://127.0.0.1:7897"}'
+
+        $state = Get-PowertoolsState $mockHome
+        Assert-True ($state.Installed -and $state.Enabled -and $state.ProxyEnabled -and $state.ProxyUrl -eq 'http://127.0.0.1:7897') '未正确识别 Powertools 启用与代理状态'
+        $args1 = @(Get-UpstreamLaunchArgs -UserHome $mockHome -ExtraArgs @())
+        Assert-True ($args1.Count -eq 1 -and $args1[0] -eq '--remote-debugging-port=0') ('未自动附加 --remote-debugging-port=0: ' + ($args1 -join ' '))
+        $args2 = @(Get-UpstreamLaunchArgs -UserHome $mockHome -ExtraArgs @('--remote-debugging-port=9222', '--foo'))
+        Assert-True ($args2.Count -eq 2 -and $args2[0] -eq '--remote-debugging-port=9222') '已有调试端口参数时不应重复附加'
+
+        Write-Fixture (Join-Path $dataDirPt 'settings.json') '{"enabled":false,"proxyEnabled":false}'
+        Assert-True (@(Get-UpstreamLaunchArgs -UserHome $mockHome -ExtraArgs @()).Count -eq 0) 'Powertools 禁用时不应附加调试参数'
+
+        Write-Fixture (Join-Path $dataDirPt 'settings.json') '{"enabled":true,"proxyEnabled":false}'
+        Write-Fixture (Join-Path $configDir 'config.json') '{"plugins":{"agy-powertools":{"enabled":false}}}'
+        Assert-True (@(Get-UpstreamLaunchArgs -UserHome $mockHome -ExtraArgs @()).Count -eq 0) '全局配置禁用 Powertools 时不应附加调试参数'
+    }
 } finally {
     Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
 }

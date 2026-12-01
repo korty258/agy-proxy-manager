@@ -29,7 +29,7 @@ It runs a dedicated loopback-only Mihomo instance exclusively for Antigravity—
 
 ### Option 1: All-in-One Bundled Release (Recommended)
 
-To prevent breaking upstream changes from silently breaking compatibility, **each release of `agy-proxy-manager` is strictly pinned via [`upstream-lock.json`](upstream-lock.json)** to a tested [`yuaotian/antigravity-proxy`](https://github.com/yuaotian/antigravity-proxy) release (currently **`v2.6.7`**) and its exact SHA-256 checksum. GitHub Actions fetches that pinned release, verifies the checksum, and packages an out-of-the-box `agy-proxy-manager-<tag>-bundle-win-x64.zip`.
+To prevent breaking upstream changes from silently breaking compatibility, **each release of `agy-proxy-manager` is strictly pinned via [`upstream-lock.json`](upstream-lock.json)** to a tested [`yuaotian/antigravity-proxy`](https://github.com/yuaotian/antigravity-proxy) release (currently **`v2.6.8`**) and its exact SHA-256 checksum. GitHub Actions fetches that pinned release, verifies the checksum, and packages an out-of-the-box `agy-proxy-manager-<tag>-bundle-win-x64.zip`.
 
 1. Download **`agy-proxy-manager-<tag>-bundle-win-x64.zip`** from [Releases](../../releases) and extract it (includes the verified pinned upstream `ide/`, `launcher/`, `doctor.ps1`, and pre-built `AgyProxyManager.exe`).
 2. Prepare your Mihomo core binary (GPL-3.0, not bundled) and proxy nodes:

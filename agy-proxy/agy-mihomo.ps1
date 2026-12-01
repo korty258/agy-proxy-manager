@@ -15,6 +15,7 @@ param(
     [string]$MihomoExe = '',
     [string]$BaseConfig = '',
     [string]$AntigravityDir = '',
+    [string[]]$LaunchArgs = @(),
     [switch]$SkipConfig,
     [switch]$Launch,
     [switch]$AllowHostTun,
@@ -470,6 +471,96 @@ function Resolve-UpstreamLauncher {
     return $path
 }
 
+function Get-PowertoolsState([string]$UserHome = '') {
+    if ([string]::IsNullOrWhiteSpace($UserHome)) { $UserHome = $env:USERPROFILE }
+    $installed = $false
+    $enabled = $false
+    $proxyEnabled = $false
+    $proxyUrl = ''
+    if (-not [string]::IsNullOrWhiteSpace($UserHome)) {
+        $manifestPath = Join-Path $UserHome '.gemini\config\plugins\agy-powertools\plugin.json'
+        $installed = [bool](Test-Path -LiteralPath $manifestPath -PathType Leaf)
+        if ($installed) {
+            $enabled = $true
+            $globalConfigPath = Join-Path $UserHome '.gemini\config\config.json'
+            if (Test-Path -LiteralPath $globalConfigPath -PathType Leaf) {
+                try {
+                    $gcfg = Get-Content -LiteralPath $globalConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+                    if ($gcfg -and $gcfg.PSObject.Properties['plugins'] -and $null -ne $gcfg.plugins -and
+                        $gcfg.plugins.PSObject.Properties['agy-powertools'] -and $null -ne $gcfg.plugins.'agy-powertools') {
+                        $ptPlugin = $gcfg.plugins.'agy-powertools'
+                        if ($ptPlugin.PSObject.Properties['enabled'] -and $ptPlugin.enabled -eq $false) {
+                            $enabled = $false
+                        }
+                    }
+                } catch { }
+            }
+            $settingsPath = Join-Path $UserHome '.gemini\antigravity\plugin_data\agy-powertools\settings.json'
+            if (Test-Path -LiteralPath $settingsPath -PathType Leaf) {
+                try {
+                    $ptSettings = Get-Content -LiteralPath $settingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
+                    if ($ptSettings) {
+                        if ($ptSettings.PSObject.Properties['enabled'] -and $ptSettings.enabled -eq $false) {
+                            $enabled = $false
+                        }
+                        if ($ptSettings.PSObject.Properties['proxyEnabled'] -and $ptSettings.proxyEnabled -eq $true) {
+                            $proxyEnabled = $true
+                        }
+                        if ($ptSettings.PSObject.Properties['proxyUrl'] -and -not [string]::IsNullOrWhiteSpace([string]$ptSettings.proxyUrl)) {
+                            $proxyUrl = ([string]$ptSettings.proxyUrl).Trim()
+                        }
+                    }
+                } catch { }
+            }
+        }
+    }
+    return [pscustomobject]@{
+        Installed = $installed
+        Enabled = $enabled
+        ProxyEnabled = $proxyEnabled
+        ProxyUrl = $proxyUrl
+    }
+}
+
+function Get-UpstreamLaunchArgs([string]$UserHome = '', [string[]]$ExtraArgs = $null) {
+    $result = New-Object System.Collections.Generic.List[string]
+    $seedArgs = if ($null -ne $ExtraArgs) { @($ExtraArgs) } else { @($LaunchArgs) }
+    foreach ($item in $seedArgs) {
+        if (-not [string]::IsNullOrWhiteSpace([string]$item)) {
+            $result.Add(([string]$item).Trim())
+        }
+    }
+    $pt = Get-PowertoolsState $UserHome
+    if ($pt.Installed -and $pt.Enabled) {
+        $hasDebugArg = $false
+        foreach ($arg in $result) {
+            if ($arg -match '(?:^|\s)--remote-debugging-port(?:=|$|\s)') { $hasDebugArg = $true; break }
+        }
+        if (-not $hasDebugArg) {
+            $result.Add('--remote-debugging-port=0')
+        }
+    }
+    return @($result.ToArray())
+}
+
+function Start-UpstreamLauncher([string]$LauncherPath, [string[]]$ArgumentList = @()) {
+    $workDir = Split-Path -Parent $LauncherPath
+    $cleanArgs = @($ArgumentList | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+    if ($cleanArgs.Count -gt 0) {
+        Start-Process -FilePath $LauncherPath -ArgumentList $cleanArgs -WorkingDirectory $workDir | Out-Null
+    } else {
+        Start-Process -FilePath $LauncherPath -WorkingDirectory $workDir | Out-Null
+    }
+}
+
+function Warn-IfPowertoolsProxyEnabled([string]$UserHome = '') {
+    $pt = Get-PowertoolsState $UserHome
+    if ($pt.Installed -and $pt.Enabled -and $pt.ProxyEnabled) {
+        $urlPart = if ($pt.ProxyUrl) { ' (' + $pt.ProxyUrl + ')' } else { '' }
+        Write-Warn ('检测到 agy-powertools 内置独立代理已启用' + $urlPart + '，与 agy-proxy 同时开启会导致代理冲突或自动重启打断会话，建议在 Powertools 设置中关闭独立代理。')
+    }
+}
+
 function Get-ActiveHostTunAdapters {
     try {
         return @([System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object {
@@ -650,6 +741,7 @@ function Invoke-Start {
         }
     }
     $launcher = if ($Launch) { Resolve-UpstreamLauncher } else { $null }
+    Warn-IfPowertoolsProxyEnabled
     if ($Launch -and -not $SkipConfig -and @(Get-AgyTargetProcesses).Count -gt 0) {
         if (Test-CanReuseRunningSession) {
             Sync-PatchDllIfMissing | Out-Null
@@ -662,8 +754,10 @@ function Invoke-Start {
                 $p = Get-ApiJson ('/proxies/' + $grp)
                 $activeInfo = '（当前模式 ' + $c.mode + '，出口 ' + $p.now + '）'
             } catch { }
-            Start-Process -FilePath $launcher -WorkingDirectory (Split-Path -Parent $launcher) | Out-Null
-            Write-Step ('检测到运行中的 Antigravity 与独立 mihomo 会话健康' + $activeInfo + '，已通过 Launcher 直接唤起')
+            $launchArgs = @(Get-UpstreamLaunchArgs)
+            Start-UpstreamLauncher -LauncherPath $launcher -ArgumentList $launchArgs
+            $argSuffix = if ($launchArgs.Count -gt 0) { '（已透传参数: ' + ($launchArgs -join ' ') + '）' } else { '' }
+            Write-Step ('检测到运行中的 Antigravity 与独立 mihomo 会话健康' + $activeInfo + '，已通过 Launcher 直接唤起' + $argSuffix)
             return
         }
         Assert-AgyNotRunning '启动'
@@ -697,8 +791,10 @@ function Invoke-Start {
             $dllDeployed = Sync-PatchDllIfMissing
         }
         if ($Launch) {
-            Start-Process -FilePath $launcher -WorkingDirectory (Split-Path -Parent $launcher) | Out-Null
-            Write-Step '已通过上游自愈 Launcher 启动 Antigravity'
+            $launchArgs = @(Get-UpstreamLaunchArgs)
+            Start-UpstreamLauncher -LauncherPath $launcher -ArgumentList $launchArgs
+            $argSuffix = if ($launchArgs.Count -gt 0) { '（已透传参数: ' + ($launchArgs -join ' ') + '）' } else { '' }
+            Write-Step ('已通过上游自愈 Launcher 启动 Antigravity' + $argSuffix)
         }
         Write-Step '完成。停止前请先完全退出 Antigravity，然后执行: agy-mihomo.bat stop'
     } catch {
@@ -797,6 +893,7 @@ function Show-Status {
         $tunDesc = ($activeTuns | ForEach-Object { $_.Name + ' (' + $_.Description + ')' }) -join ', '
         Write-Warn ('检测到宿主机 TUN 虚拟网卡处于启用状态: ' + $tunDesc + '（与独立 mihomo 共存会产生双层代理套娃）')
     }
+    Warn-IfPowertoolsProxyEnabled
     Write-Step '本脚本不修改系统代理 / TUN / DNS 设置'
 }
 

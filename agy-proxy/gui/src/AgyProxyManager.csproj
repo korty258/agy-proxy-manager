@@ -19,7 +19,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Version>2.0.1</Version>
+    <Version>2.0.2</Version>
     <Authors>korty258</Authors>
     <Description>Antigravity 独立代理控制台 (agy-proxy)</Description>
   </PropertyGroup>

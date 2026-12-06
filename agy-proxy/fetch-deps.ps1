@@ -124,9 +124,12 @@ function Install-UpstreamAntigravityProxy {
         Write-Step ('正在查询上游 ' + $repo + ' Release (' + $UpstreamTag + ') ...')
         $rel = Invoke-ApiJson $apiUrl
         $tag = [string]$rel.tag_name
-        $zipAsset = @($rel.assets | Where-Object { $_.name -match '^antigravity-proxy-.*-ide-win-x64\.zip$' }) | Select-Object -First 1
+        $zipAsset = @($rel.assets | Where-Object { $_.name -match '^antigravity-proxy-.*-ide-lite-win-x64\.zip$' }) | Select-Object -First 1
         if (-not $zipAsset) {
-            throw ('上游 Release ' + $tag + ' 中未找到 *-ide-win-x64.zip 发行包')
+            $zipAsset = @($rel.assets | Where-Object { $_.name -match '^antigravity-proxy-.*-ide-win-x64\.zip$' }) | Select-Object -First 1
+        }
+        if (-not $zipAsset) {
+            throw ('上游 Release ' + $tag + ' 中未找到 *-ide-lite-win-x64.zip 或 *-ide-win-x64.zip 发行包')
         }
         $assetName = [string]$zipAsset.name
         $downloadUrl = [string]$zipAsset.browser_download_url

@@ -56,7 +56,7 @@ agy-proxy-manager/
 
 ### 方式一：下载「一体化整合包」（推荐 ⭐）
 
-为防止上游破坏性更新导致兼容问题，**每个 `agy-proxy-manager` 发布版均通过 [`upstream-lock.json`](upstream-lock.json) 严格绑定一个经过测试的上游版本**（当前锁定 [`yuaotian/antigravity-proxy` **`v2.6.8`**](https://github.com/yuaotian/antigravity-proxy/releases/tag/v2.6.8) 与精确 SHA-256 哈希）。GitHub Actions 会在发布时按锁定版本自动拉取、强校验哈希并打成开箱即用的 `agy-proxy-manager-<tag>-bundle-win-x64.zip`。
+为防止上游破坏性更新导致兼容问题，**每个 `agy-proxy-manager` 发布版均通过 [`upstream-lock.json`](upstream-lock.json) 严格绑定一个经过测试的上游版本**（当前锁定 [`yuaotian/antigravity-proxy` **`v2.6.20` Lite 纯净版**](https://github.com/yuaotian/antigravity-proxy/releases/tag/v2.6.20) 与精确 SHA-256 哈希，不含宿主 `app.asar` 改写模块）。GitHub Actions 会在发布时按锁定版本自动拉取、强校验哈希并打成开箱即用的 `agy-proxy-manager-<tag>-bundle-win-x64.zip`。
 
 1. 前往 [Releases](../../releases) 下载 **`agy-proxy-manager-<tag>-bundle-win-x64.zip`** 并解压到任意目录（已内置与当前版本绑定验证的上游 `ide/`、`launcher/`、`doctor.ps1` 与编译好的 `AgyProxyManager.exe`）。
 2. 准备独立 Mihomo 内核（GPL-3.0，不包含在压缩包内）与个人节点配置：

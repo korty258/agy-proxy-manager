@@ -124,6 +124,8 @@ try {
         Assert-True ($text -match '(?m)^mixed-port: 17897\r?$') 'mixed-port 不正确'
         Assert-True ($text -match '(?m)^bind-address: 127.0.0.1\r?$') 'bind-address 不正确'
         Assert-True ($text -match '(?m)^allow-lan: false\r?$') 'allow-lan 未关闭'
+        Assert-True ($text -match '(?m)^keep-alive-idle: 15\r?$') 'keep-alive-idle 未配置'
+        Assert-True ($text -match '(?m)^keep-alive-interval: 15\r?$') 'keep-alive-interval 未配置'
         Assert-True ($text -match '(?m)^external-controller: 127.0.0.1:19188\r?$') '控制口不是回环地址'
         Assert-True ($text -match '(?m)^  enable: false\r?$') 'tun 未关闭'
         Assert-True ($text -match '(?m)^  listen: 127.0.0.1:17875\r?$') 'DNS 监听地址不正确'

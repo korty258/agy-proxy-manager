@@ -175,6 +175,8 @@ function New-RuntimeConfig([string]$Secret) {
     $text = Set-TopValue $text 'allow-lan' 'false'
     $text = Set-TopValue $text 'mode' $Mode
     $text = Set-TopValue $text 'log-level' 'info'
+    $text = Set-TopValue $text 'keep-alive-idle' '15'
+    $text = Set-TopValue $text 'keep-alive-interval' '15'
     $text = Set-TopValue $text 'external-controller' ('127.0.0.1:' + $ControlPort)
     $text = Set-TopValue $text 'secret' $Secret
     foreach ($k in @('port', 'socks-port', 'http-port', 'redir-port', 'tproxy-port')) {

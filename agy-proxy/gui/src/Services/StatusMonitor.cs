@@ -278,7 +278,29 @@ public static partial class StatusMonitor
             throw new InvalidOperationException(detail);
         }
 
-        return $"{group} -> {targetOutlet} (HTTP {(int)resp.StatusCode})";
+        bool closedOld = await CloseAllConnectionsAsync(secret).ConfigureAwait(false);
+        string suffix = closedOld ? "，已重置旧连接" : string.Empty;
+        return $"{group} -> {targetOutlet} (HTTP {(int)resp.StatusCode}{suffix})";
+    }
+
+    public static async Task<bool> CloseAllConnectionsAsync(string secret)
+    {
+        try
+        {
+            string url = $"http://127.0.0.1:{ProxyPaths.DefaultControlPort}/connections";
+            using var cts = new CancellationTokenSource(2000);
+            using var req = new HttpRequestMessage(HttpMethod.Delete, url);
+            if (!string.IsNullOrEmpty(secret))
+            {
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secret);
+            }
+            using HttpResponseMessage resp = await LoopbackHttp.SendAsync(req, cts.Token).ConfigureAwait(false);
+            return resp.IsSuccessStatusCode;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static void DetectPatchAndConfig(ProxyPaths paths, StatusSnapshot s)
